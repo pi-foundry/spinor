@@ -1,6 +1,6 @@
 [package]
-name = "toy"
-description = "A tiny C-like language for trying spinor (working name)"
+name = "spine"
+description = "Spine: a small C-like language that runs on spinor"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

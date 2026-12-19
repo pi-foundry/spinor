@@ -1,0 +1,219 @@
+//! The syntax tree.
+
+use std::fmt;
+use std::sync::Arc;
+
+use crate::lexer::Pos;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Program {
+    pub structs: Vec<StructDef>,
+    pub functions: Vec<Function>,
+}
+
+/// `int`, `bool`, `string`, `chan T`, or a struct name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Type {
+    Int,
+    Bool,
+    Str,
+    Chan(Box<Type>),
+    Struct(String),
+}
+
+impl fmt::Display for Type {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Type::Int => f.write_str("int"),
+            Type::Bool => f.write_str("bool"),
+            Type::Str => f.write_str("string"),
+            Type::Chan(elem) => write!(f, "chan {elem}"),
+            Type::Struct(name) => f.write_str(name),
+        }
+    }
+}
+
+/// `struct Point { int x; int y; }`
+#[derive(Debug, Clone, PartialEq)]
+pub struct StructDef {
+    pub name: String,
+    pub fields: Vec<(String, Type)>,
+    pub pos: Pos,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Param {
+    pub name: String,
+    pub ty: Type,
+}
+
+/// `func name(a int, b string) int { ... }`
+#[derive(Debug, Clone, PartialEq)]
+pub struct Function {
+    pub name: String,
+    pub params: Vec<Param>,
+    /// `None` when the function returns nothing (it still needs `return;`).
+    pub ret: Option<Type>,
+    pub body: Vec<Stmt>,
+    pub pos: Pos,
+}
+
+/// Something that can be assigned to: `x`, `p.x`, `line.start.x`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Place {
+    pub name: String,
+    pub fields: Vec<String>,
+    pub pos: Pos,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stmt {
+    /// `int x = 1;` or `int x;` (zero value).
+    Decl {
+        ty: Type,
+        name: String,
+        value: Option<Expr>,
+        pos: Pos,
+    },
+    Assign {
+        target: Place,
+        value: Expr,
+        pos: Pos,
+    },
+    If {
+        cond: Expr,
+        then: Vec<Stmt>,
+        otherwise: Option<Vec<Stmt>>,
+    },
+    While {
+        cond: Expr,
+        body: Vec<Stmt>,
+    },
+    Return {
+        value: Option<Expr>,
+        pos: Pos,
+    },
+    /// `spin f(args);`
+    Spin {
+        call: Call,
+    },
+    Yield {
+        pos: Pos,
+    },
+    /// `c <- value;`
+    Send {
+        chan: Expr,
+        value: Expr,
+        pos: Pos,
+    },
+    Expr(Expr),
+    Block(Vec<Stmt>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    pub name: String,
+    pub args: Vec<Expr>,
+    pub pos: Pos,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnaryOp {
+    Neg,
+    Not,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinaryOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+}
+
+impl fmt::Display for BinaryOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let s = match self {
+            BinaryOp::Add => "+",
+            BinaryOp::Sub => "-",
+            BinaryOp::Mul => "*",
+            BinaryOp::Div => "/",
+            BinaryOp::Rem => "%",
+            BinaryOp::Eq => "==",
+            BinaryOp::Ne => "!=",
+            BinaryOp::Lt => "<",
+            BinaryOp::Le => "<=",
+            BinaryOp::Gt => ">",
+            BinaryOp::Ge => ">=",
+            BinaryOp::And => "&&",
+            BinaryOp::Or => "||",
+        };
+        f.write_str(s)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Expr {
+    Int(i64, Pos),
+    Str(Arc<str>, Pos),
+    Bool(bool, Pos),
+    Var {
+        name: String,
+        pos: Pos,
+    },
+    Call(Call),
+    /// `p.x`
+    Field {
+        expr: Box<Expr>,
+        field: String,
+        pos: Pos,
+    },
+    /// `Point{x: 1, y: 2}`; missing fields get their zero value.
+    StructLit {
+        name: String,
+        fields: Vec<(String, Expr)>,
+        pos: Pos,
+    },
+    Unary {
+        op: UnaryOp,
+        expr: Box<Expr>,
+        pos: Pos,
+    },
+    /// `<-c`. The checker fills in `elem`, the channel's element type, so a
+    /// receive on a closed channel can return that type's zero value.
+    Recv {
+        chan: Box<Expr>,
+        elem: Option<Type>,
+        pos: Pos,
+    },
+    Binary {
+        op: BinaryOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+        pos: Pos,
+    },
+}
+
+impl Expr {
+    pub fn pos(&self) -> Pos {
+        match self {
+            Expr::Var { pos, .. }
+            | Expr::Field { pos, .. }
+            | Expr::StructLit { pos, .. }
+            | Expr::Unary { pos, .. }
+            | Expr::Recv { pos, .. }
+            | Expr::Binary { pos, .. } => *pos,
+            Expr::Call(call) => call.pos,
+            Expr::Int(_, pos) | Expr::Str(_, pos) | Expr::Bool(_, pos) => *pos,
+        }
+    }
+}

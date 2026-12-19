@@ -1,0 +1,22 @@
+// Two spins that never yield on purpose. The interpreter calls
+// spinor::maybe_yield() at every loop step and call, so on one worker
+// thread each spin is paused after its 10 ms time slice and the output
+// interleaves. On several workers they simply run side by side.
+
+func count(name string, n int) {
+    int i = 0;
+    while (i < n) {
+        if (i % 100000 == 0) {
+            print(name, i);
+        }
+        i = i + 1;
+    }
+    print(name, "done");
+    return;
+}
+
+func main() {
+    spin count("x", 500000);
+    spin count("y", 500000);
+    return;
+}

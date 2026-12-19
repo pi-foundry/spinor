@@ -1,0 +1,24 @@
+// Sleep sort: each number sleeps for its own value (x 10 ms), then
+// reports. The timer heap wakes them in order. A joke algorithm, but a
+// good test of sleeping spins.
+
+func report(n int, out chan int) {
+    sleep(n * 10);
+    out <- n;
+    return;
+}
+
+func main() {
+    chan int out = chan(0);
+    spin report(5, out);
+    spin report(2, out);
+    spin report(9, out);
+    spin report(1, out);
+    spin report(7, out);
+    int i = 0;
+    while (i < 5) {
+        print(<-out);
+        i = i + 1;
+    }
+    return;
+}

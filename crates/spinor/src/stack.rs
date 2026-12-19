@@ -16,6 +16,10 @@ pub(crate) struct Stack {
     guard: usize,
 }
 
+// SAFETY: a `Stack` owns its mapping; moving it to another thread is fine.
+// Spins (and their stacks) migrate between worker threads.
+unsafe impl Send for Stack {}
+
 impl Stack {
     /// Map a stack with at least `size` usable bytes and one guard page.
     pub(crate) fn new(size: usize) -> io::Result<Stack> {
@@ -74,33 +78,36 @@ impl Drop for Stack {
     }
 }
 
-/// Finished stacks kept for reuse, like Go's `gFree` list.
+/// Finished stacks kept for reuse, like Go's `gFree` lists.
 pub(crate) struct StackPool {
-    size: usize,
     free: Vec<Stack>,
     max_free: usize,
 }
 
 impl StackPool {
-    pub(crate) fn new(size: usize, max_free: usize) -> StackPool {
+    pub(crate) fn new(max_free: usize) -> StackPool {
         StackPool {
-            size,
             free: Vec::new(),
             max_free,
         }
     }
 
-    pub(crate) fn take(&mut self) -> io::Result<Stack> {
-        match self.free.pop() {
-            Some(stack) => Ok(stack),
-            None => Stack::new(self.size),
+    pub(crate) fn take(&mut self) -> Option<Stack> {
+        self.free.pop()
+    }
+
+    /// Keep `stack` for reuse, or hand it back when the pool is full.
+    pub(crate) fn give(&mut self, stack: Stack) -> Option<Stack> {
+        if self.free.len() < self.max_free {
+            self.free.push(stack);
+            None
+        } else {
+            Some(stack)
         }
     }
 
-    pub(crate) fn give(&mut self, stack: Stack) {
-        if self.free.len() < self.max_free {
-            self.free.push(stack);
-        }
+    pub(crate) fn drain(&mut self) -> impl Iterator<Item = Stack> + '_ {
+        self.free.drain(..)
     }
 }
 
@@ -133,11 +140,13 @@ mod tests {
     }
 
     #[test]
-    fn pool_reuses_stacks() {
-        let mut pool = StackPool::new(16 * 1024, 4);
-        let a = pool.take().unwrap();
+    fn pool_reuses_stacks_up_to_its_limit() {
+        let mut pool = StackPool::new(1);
+        let a = Stack::new(16 * 1024).unwrap();
         let top = a.top();
-        pool.give(a);
+        assert!(pool.give(a).is_none());
+        assert!(pool.give(Stack::new(16 * 1024).unwrap()).is_some());
         assert_eq!(pool.take().unwrap().top(), top);
+        assert!(pool.take().is_none());
     }
 }

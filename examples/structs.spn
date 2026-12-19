@@ -1,0 +1,44 @@
+// Structs are values. Assigning, passing or sending one makes a copy, so
+// spins on different threads never share data they could change.
+// Only struct names start with a capital letter.
+
+struct Point {
+    int x;
+    int y;
+}
+
+struct Move {
+    string who;
+    Point to;
+}
+
+func walker(who string, start Point, steps int, moves chan Move) {
+    Point p = start;
+    int i = 0;
+    while (i < steps) {
+        p.x = p.x + 1;
+        p.y = p.y + 2;
+        moves <- Move{who: who, to: p};
+        i = i + 1;
+    }
+    return;
+}
+
+func main() {
+    chan Move moves = chan(0);
+    Point origin = Point{x: 0, y: 0};
+    spin walker("ann", origin, 2, moves);
+    spin walker("bob", Point{x: 10, y: 10}, 2, moves);
+    int i = 0;
+    while (i < 4) {
+        Move m = <-moves;
+        if (m.who == "ann") {
+            print("ann is at", m.to);
+        } else {
+            print("bob is at", m.to);
+        }
+        i = i + 1;
+    }
+    print("origin is still", origin);
+    return;
+}

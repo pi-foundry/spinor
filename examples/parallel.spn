@@ -1,0 +1,32 @@
+// CPU-bound work split across spins. Compare:
+//   spine --workers 1 examples/parallel.spn
+//   spine examples/parallel.spn          (one worker per CPU)
+
+func work(seed int, n int, out chan int) {
+    int x = seed;
+    int i = 0;
+    while (i < n) {
+        x = (x * 31 + i) % 1000003;
+        i = i + 1;
+    }
+    out <- x;
+    return;
+}
+
+func main() {
+    int spins = 8;
+    chan int out = chan(spins);
+    int i = 0;
+    while (i < spins) {
+        spin work(i, 300000, out);
+        i = i + 1;
+    }
+    int total = 0;
+    i = 0;
+    while (i < spins) {
+        total = total + <-out;
+        i = i + 1;
+    }
+    print("checksum", total);
+    return;
+}

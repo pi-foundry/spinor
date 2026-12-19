@@ -1,0 +1,669 @@
+//! Tokens to a syntax tree, by recursive descent. Pure.
+//!
+//! Grammar (lowest precedence first):
+//!
+//! ```text
+//! program  = (struct | function)*
+//! struct   = "struct" Name "{" (type name ";")* "}"
+//! function = "func" name "(" (name type ("," name type)*)? ")" type? block
+//! type     = "int" | "bool" | "string" | "chan" type | Name
+//! block    = "{" stmt* "}"
+//! stmt     = type name ("=" expr)? ";" | place "=" expr ";"
+//!          | "if" "(" expr ")" block ("else" (block | if))?
+//!          | "while" "(" expr ")" block | "return" expr? ";"
+//!          | "spin" call ";" | "yield" ";" | block
+//!          | expr "<-" expr ";" | expr ";"
+//! place    = name ("." name)*
+//! expr     = or;  or = and ("||" and)*;  and = eq ("&&" eq)*
+//! eq       = cmp (("==" | "!=") cmp)*;  cmp = sum (("<" | "<=" | ">" | ">=") sum)*
+//! sum      = term (("+" | "-") term)*;  term = unary (("*" | "/" | "%") unary)*
+//! unary    = ("!" | "-" | "<-") unary | postfix
+//! postfix  = primary ("." name)*
+//! primary  = INT | STRING | "true" | "false" | name | call | "chan" "(" expr ")"
+//!          | Name "{" (name ":" expr ("," name ":" expr)* ","?)? "}" | "(" expr ")"
+//! ```
+//!
+//! `Name` starts with a capital letter (struct names); `name` starts with
+//! a lowercase letter or `_` (functions, variables, parameters, fields).
+
+use std::fmt;
+use std::sync::Arc;
+
+use crate::ast::*;
+use crate::lexer::{LexError, Pos, Tok, Token, lex};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseError {
+    pub msg: String,
+    pub pos: Pos,
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.pos, self.msg)
+    }
+}
+
+impl From<LexError> for ParseError {
+    fn from(err: LexError) -> Self {
+        ParseError {
+            msg: err.msg,
+            pos: err.pos,
+        }
+    }
+}
+
+fn is_capitalized(name: &str) -> bool {
+    name.chars().next().is_some_and(char::is_uppercase)
+}
+
+/// Parse a whole program.
+pub fn parse(src: &str) -> Result<Program, ParseError> {
+    let tokens = lex(src)?;
+    let mut parser = Parser { tokens, i: 0 };
+    let mut program = Program {
+        structs: Vec::new(),
+        functions: Vec::new(),
+    };
+    loop {
+        match parser.peek() {
+            Tok::Eof => return Ok(program),
+            Tok::Struct => program.structs.push(parser.struct_def()?),
+            Tok::Func => program.functions.push(parser.function()?),
+            _ => return Err(parser.error("expected `func` or `struct`".into())),
+        }
+    }
+}
+
+struct Parser {
+    tokens: Vec<Token>,
+    i: usize,
+}
+
+type PResult<T> = Result<T, ParseError>;
+
+impl Parser {
+    fn peek(&self) -> &Tok {
+        &self.tokens[self.i].tok
+    }
+
+    fn peek_at(&self, ahead: usize) -> &Tok {
+        let last = self.tokens.len() - 1;
+        &self.tokens[(self.i + ahead).min(last)].tok
+    }
+
+    fn pos(&self) -> Pos {
+        self.tokens[self.i].pos
+    }
+
+    fn advance(&mut self) -> Token {
+        let token = self.tokens[self.i].clone();
+        if self.i < self.tokens.len() - 1 {
+            self.i += 1;
+        }
+        token
+    }
+
+    fn eat(&mut self, tok: &Tok) -> bool {
+        if self.peek() == tok {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, tok: Tok, context: &str) -> PResult<Pos> {
+        let pos = self.pos();
+        if self.eat(&tok) {
+            Ok(pos)
+        } else {
+            Err(self.error(format!("expected {tok} {context}")))
+        }
+    }
+
+    fn error(&self, msg: String) -> ParseError {
+        ParseError {
+            msg: format!("{msg}, found {}", self.peek()),
+            pos: self.pos(),
+        }
+    }
+
+    /// A lowercase name: function, variable, parameter or field.
+    fn name(&mut self, context: &str) -> PResult<String> {
+        let pos = self.pos();
+        match self.peek().clone() {
+            Tok::Ident(name) if is_capitalized(&name) => Err(ParseError {
+                msg: format!(
+                    "`{name}` starts with a capital letter; only struct names do (use a lowercase name {context})"
+                ),
+                pos,
+            }),
+            Tok::Ident(name) => {
+                self.advance();
+                Ok(name)
+            }
+            _ => Err(self.error(format!("expected a name {context}"))),
+        }
+    }
+
+    /// Whether a type starts here (used to spot declarations).
+    fn at_type(&self) -> bool {
+        match self.peek() {
+            Tok::IntType | Tok::BoolType | Tok::StringType => true,
+            // `chan int c` is a type; `chan(0)` is the constructor.
+            Tok::Chan => self.peek_at(1) != &Tok::LParen,
+            // `Point p` is a declaration; `Point{...}` is a struct literal.
+            Tok::Ident(name) => is_capitalized(name) && matches!(self.peek_at(1), Tok::Ident(_)),
+            _ => false,
+        }
+    }
+
+    fn ty(&mut self) -> PResult<Type> {
+        let pos = self.pos();
+        let ty = match self.peek().clone() {
+            Tok::IntType => Type::Int,
+            Tok::BoolType => Type::Bool,
+            Tok::StringType => Type::Str,
+            Tok::Chan => {
+                self.advance();
+                return Ok(Type::Chan(Box::new(self.ty()?)));
+            }
+            Tok::Ident(name) if is_capitalized(&name) => Type::Struct(name),
+            Tok::Ident(name) => {
+                return Err(ParseError {
+                    msg: format!(
+                        "expected a type, found name `{name}` (struct names start with a capital letter)"
+                    ),
+                    pos,
+                });
+            }
+            _ => {
+                return Err(self
+                    .error("expected a type (int, bool, string, chan T or a struct name)".into()));
+            }
+        };
+        self.advance();
+        Ok(ty)
+    }
+
+    fn struct_def(&mut self) -> PResult<StructDef> {
+        let pos = self.expect(Tok::Struct, "")?;
+        let name = match self.peek().clone() {
+            Tok::Ident(name) if is_capitalized(&name) => {
+                self.advance();
+                name
+            }
+            Tok::Ident(name) => {
+                return Err(ParseError {
+                    msg: format!("struct names start with a capital letter: `{name}`"),
+                    pos: self.pos(),
+                });
+            }
+            _ => return Err(self.error("expected a struct name after `struct`".into())),
+        };
+        self.expect(Tok::LBrace, "after the struct name")?;
+        let mut fields = Vec::new();
+        while !self.eat(&Tok::RBrace) {
+            let ty = self.ty()?;
+            let field = self.name("for the field")?;
+            self.expect(Tok::Semi, "after the field")?;
+            fields.push((field, ty));
+        }
+        Ok(StructDef { name, fields, pos })
+    }
+
+    fn function(&mut self) -> PResult<Function> {
+        let pos = self.expect(Tok::Func, "to start a function")?;
+        let name = self.name("for the function")?;
+        self.expect(Tok::LParen, "after the function name")?;
+        let mut params = Vec::new();
+        if !self.eat(&Tok::RParen) {
+            loop {
+                let name = self.name("for the parameter")?;
+                let ty = self.ty()?;
+                params.push(Param { name, ty });
+                if self.eat(&Tok::RParen) {
+                    break;
+                }
+                self.expect(Tok::Comma, "between parameters")?;
+            }
+        }
+        let ret = if self.peek() == &Tok::LBrace {
+            None
+        } else {
+            Some(self.ty()?)
+        };
+        let body = self.block()?;
+        Ok(Function {
+            name,
+            params,
+            ret,
+            body,
+            pos,
+        })
+    }
+
+    fn block(&mut self) -> PResult<Vec<Stmt>> {
+        self.expect(Tok::LBrace, "to open a block")?;
+        let mut stmts = Vec::new();
+        while !self.eat(&Tok::RBrace) {
+            if self.peek() == &Tok::Eof {
+                return Err(self.error("expected `}` to close the block".into()));
+            }
+            stmts.push(self.stmt()?);
+        }
+        Ok(stmts)
+    }
+
+    fn stmt(&mut self) -> PResult<Stmt> {
+        let pos = self.pos();
+        if self.at_type() {
+            let ty = self.ty()?;
+            let name = self.name("for the variable")?;
+            let value = if self.eat(&Tok::Assign) {
+                Some(self.expr()?)
+            } else {
+                None
+            };
+            self.expect(Tok::Semi, "after the declaration")?;
+            return Ok(Stmt::Decl {
+                ty,
+                name,
+                value,
+                pos,
+            });
+        }
+        match self.peek().clone() {
+            Tok::Ident(_) if self.is_assignment() => {
+                let target = self.place()?;
+                self.expect(Tok::Assign, "in the assignment")?;
+                let value = self.expr()?;
+                self.expect(Tok::Semi, "after the assignment")?;
+                Ok(Stmt::Assign { target, value, pos })
+            }
+            Tok::If => self.if_stmt(),
+            Tok::While => {
+                self.advance();
+                self.expect(Tok::LParen, "after `while`")?;
+                let cond = self.expr()?;
+                self.expect(Tok::RParen, "after the condition")?;
+                let body = self.block()?;
+                Ok(Stmt::While { cond, body })
+            }
+            Tok::Return => {
+                self.advance();
+                let value = if self.peek() == &Tok::Semi {
+                    None
+                } else {
+                    Some(self.expr()?)
+                };
+                self.expect(Tok::Semi, "after `return`")?;
+                Ok(Stmt::Return { value, pos })
+            }
+            Tok::Spin => {
+                self.advance();
+                let call = match self.peek().clone() {
+                    Tok::Ident(name) if self.peek_at(1) == &Tok::LParen => {
+                        let pos = self.pos();
+                        self.advance();
+                        self.call(name, pos)?
+                    }
+                    _ => return Err(self.error("expected a function call after `spin`".into())),
+                };
+                self.expect(Tok::Semi, "after the spin call")?;
+                Ok(Stmt::Spin { call })
+            }
+            Tok::Yield => {
+                self.advance();
+                self.expect(Tok::Semi, "after `yield`")?;
+                Ok(Stmt::Yield { pos })
+            }
+            Tok::LBrace => Ok(Stmt::Block(self.block()?)),
+            _ => {
+                let expr = self.expr()?;
+                if self.peek() == &Tok::Arrow {
+                    let arrow = self.pos();
+                    self.advance();
+                    let value = self.expr()?;
+                    self.expect(Tok::Semi, "after the send")?;
+                    return Ok(Stmt::Send {
+                        chan: expr,
+                        value,
+                        pos: arrow,
+                    });
+                }
+                self.expect(Tok::Semi, "after the expression")?;
+                Ok(Stmt::Expr(expr))
+            }
+        }
+    }
+
+    /// `name (. name)* =` starts an assignment.
+    fn is_assignment(&self) -> bool {
+        let mut k = 1;
+        loop {
+            match (self.peek_at(k), self.peek_at(k + 1)) {
+                (Tok::Assign, _) => return true,
+                (Tok::Dot, Tok::Ident(_)) => k += 2,
+                _ => return false,
+            }
+        }
+    }
+
+    fn place(&mut self) -> PResult<Place> {
+        let pos = self.pos();
+        let name = self.name("to assign to")?;
+        let mut fields = Vec::new();
+        while self.eat(&Tok::Dot) {
+            fields.push(self.name("for the field")?);
+        }
+        Ok(Place { name, fields, pos })
+    }
+
+    fn if_stmt(&mut self) -> PResult<Stmt> {
+        self.expect(Tok::If, "")?;
+        self.expect(Tok::LParen, "after `if`")?;
+        let cond = self.expr()?;
+        self.expect(Tok::RParen, "after the condition")?;
+        let then = self.block()?;
+        let otherwise = if self.eat(&Tok::Else) {
+            if self.peek() == &Tok::If {
+                Some(vec![self.if_stmt()?])
+            } else {
+                Some(self.block()?)
+            }
+        } else {
+            None
+        };
+        Ok(Stmt::If {
+            cond,
+            then,
+            otherwise,
+        })
+    }
+
+    fn call(&mut self, name: String, pos: Pos) -> PResult<Call> {
+        self.expect(Tok::LParen, "to start the arguments")?;
+        let mut args = Vec::new();
+        if !self.eat(&Tok::RParen) {
+            loop {
+                args.push(self.expr()?);
+                if self.eat(&Tok::RParen) {
+                    break;
+                }
+                self.expect(Tok::Comma, "between arguments")?;
+            }
+        }
+        Ok(Call { name, args, pos })
+    }
+
+    fn expr(&mut self) -> PResult<Expr> {
+        self.binary(0)
+    }
+
+    /// Precedence climbing over the binary operator levels.
+    fn binary(&mut self, level: usize) -> PResult<Expr> {
+        const LEVELS: &[&[(Tok, BinaryOp)]] = &[
+            &[(Tok::OrOr, BinaryOp::Or)],
+            &[(Tok::AndAnd, BinaryOp::And)],
+            &[(Tok::Eq, BinaryOp::Eq), (Tok::Ne, BinaryOp::Ne)],
+            &[
+                (Tok::Lt, BinaryOp::Lt),
+                (Tok::Le, BinaryOp::Le),
+                (Tok::Gt, BinaryOp::Gt),
+                (Tok::Ge, BinaryOp::Ge),
+            ],
+            &[(Tok::Plus, BinaryOp::Add), (Tok::Minus, BinaryOp::Sub)],
+            &[
+                (Tok::Star, BinaryOp::Mul),
+                (Tok::Slash, BinaryOp::Div),
+                (Tok::Percent, BinaryOp::Rem),
+            ],
+        ];
+        if level == LEVELS.len() {
+            return self.unary();
+        }
+        let mut left = self.binary(level + 1)?;
+        loop {
+            let Some(&(_, op)) = LEVELS[level].iter().find(|(tok, _)| tok == self.peek()) else {
+                return Ok(left);
+            };
+            let pos = self.pos();
+            self.advance();
+            let right = self.binary(level + 1)?;
+            left = Expr::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+                pos,
+            };
+        }
+    }
+
+    fn unary(&mut self) -> PResult<Expr> {
+        let pos = self.pos();
+        let op = match self.peek() {
+            Tok::Bang => UnaryOp::Not,
+            Tok::Minus => UnaryOp::Neg,
+            Tok::Arrow => {
+                self.advance();
+                let chan = self.unary()?;
+                return Ok(Expr::Recv {
+                    chan: Box::new(chan),
+                    elem: None,
+                    pos,
+                });
+            }
+            _ => return self.postfix(),
+        };
+        self.advance();
+        let expr = self.unary()?;
+        Ok(Expr::Unary {
+            op,
+            expr: Box::new(expr),
+            pos,
+        })
+    }
+
+    fn postfix(&mut self) -> PResult<Expr> {
+        let mut expr = self.primary()?;
+        while self.peek() == &Tok::Dot {
+            let pos = self.pos();
+            self.advance();
+            let field = self.name("for the field")?;
+            expr = Expr::Field {
+                expr: Box::new(expr),
+                field,
+                pos,
+            };
+        }
+        Ok(expr)
+    }
+
+    fn primary(&mut self) -> PResult<Expr> {
+        let pos = self.pos();
+        let expr = match self.peek().clone() {
+            Tok::Int(n) => Expr::Int(n, pos),
+            Tok::Str(s) => Expr::Str(Arc::from(s.as_str()), pos),
+            Tok::True => Expr::Bool(true, pos),
+            Tok::False => Expr::Bool(false, pos),
+            Tok::Chan => {
+                // `chan(n)` makes a channel; its type comes from the context.
+                self.advance();
+                return Ok(Expr::Call(self.call("chan".into(), pos)?));
+            }
+            Tok::Ident(name) if is_capitalized(&name) => {
+                self.advance();
+                if self.peek() != &Tok::LBrace {
+                    return Err(self.error(format!("expected `{{` after the struct name `{name}`")));
+                }
+                return self.struct_lit(name, pos);
+            }
+            Tok::Ident(name) => {
+                self.advance();
+                if self.peek() == &Tok::LParen {
+                    return Ok(Expr::Call(self.call(name, pos)?));
+                }
+                return Ok(Expr::Var { name, pos });
+            }
+            Tok::LParen => {
+                self.advance();
+                let inner = self.expr()?;
+                self.expect(Tok::RParen, "to close the parenthesis")?;
+                return Ok(inner);
+            }
+            _ => return Err(self.error("expected an expression".into())),
+        };
+        self.advance();
+        Ok(expr)
+    }
+
+    fn struct_lit(&mut self, name: String, pos: Pos) -> PResult<Expr> {
+        self.expect(Tok::LBrace, "")?;
+        let mut fields = Vec::new();
+        while !self.eat(&Tok::RBrace) {
+            let field = self.name("for the field")?;
+            self.expect(Tok::Colon, "after the field name")?;
+            fields.push((field, self.expr()?));
+            if !self.eat(&Tok::Comma) {
+                self.expect(Tok::RBrace, "to close the struct value")?;
+                break;
+            }
+        }
+        Ok(Expr::StructLit { name, fields, pos })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(src: &str) -> Vec<Stmt> {
+        let program = parse(&format!("func main() {{ {src} }}")).unwrap();
+        program.functions.into_iter().next().unwrap().body
+    }
+
+    #[test]
+    fn precedence_of_arithmetic() {
+        let stmts = body("int x = 1 + 2 * 3;");
+        let Stmt::Decl {
+            value:
+                Some(Expr::Binary {
+                    op: BinaryOp::Add,
+                    right,
+                    ..
+                }),
+            ..
+        } = &stmts[0]
+        else {
+            panic!("{stmts:?}")
+        };
+        assert!(matches!(
+            **right,
+            Expr::Binary {
+                op: BinaryOp::Mul,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn c_style_declarations_of_every_type() {
+        let stmts = body(
+            "int a = 1; bool b; string s = \"x\"; chan int c = chan(0); Point p = Point{x: 1};",
+        );
+        let types: Vec<String> = stmts
+            .iter()
+            .map(|s| match s {
+                Stmt::Decl { ty, .. } => ty.to_string(),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(types, ["int", "bool", "string", "chan int", "Point"]);
+    }
+
+    #[test]
+    fn go_style_functions_with_return_types() {
+        let program =
+            parse("func add(a int, b int) int { return a + b; } func main() { return; }").unwrap();
+        let add = &program.functions[0];
+        assert_eq!(
+            add.params.iter().map(|p| p.ty.clone()).collect::<Vec<_>>(),
+            [Type::Int, Type::Int]
+        );
+        assert_eq!(add.ret, Some(Type::Int));
+        assert_eq!(program.functions[1].ret, None);
+    }
+
+    #[test]
+    fn structs_fields_and_assignment() {
+        let program =
+            parse("struct Point { int x; int y; } func main() { Point p; p.x = p.y + 1; return; }")
+                .unwrap();
+        assert_eq!(
+            program.structs[0].fields,
+            [("x".into(), Type::Int), ("y".into(), Type::Int)]
+        );
+        let Stmt::Assign {
+            target,
+            value: Expr::Binary { left, .. },
+            ..
+        } = &program.functions[0].body[1]
+        else {
+            panic!()
+        };
+        assert_eq!(target.fields, ["x"]);
+        assert!(matches!(**left, Expr::Field { .. }));
+    }
+
+    #[test]
+    fn spin_send_receive_yield() {
+        let stmts = body("spin worker(1, \"a\"); c <- 1 + 2; int v = <-c; yield;");
+        assert!(
+            matches!(&stmts[0], Stmt::Spin { call } if call.name == "worker" && call.args.len() == 2)
+        );
+        assert!(matches!(
+            &stmts[1],
+            Stmt::Send {
+                value: Expr::Binary {
+                    op: BinaryOp::Add,
+                    ..
+                },
+                ..
+            }
+        ));
+        assert!(matches!(
+            &stmts[2],
+            Stmt::Decl {
+                value: Some(Expr::Recv { .. }),
+                ..
+            }
+        ));
+        assert!(matches!(&stmts[3], Stmt::Yield { .. }));
+    }
+
+    #[test]
+    fn capital_letters_only_for_struct_names() {
+        let err = parse("struct point { int x; }").unwrap_err();
+        assert!(
+            err.msg.contains("struct names start with a capital letter"),
+            "{err}"
+        );
+        let err = parse("func Main() { return; }").unwrap_err();
+        assert!(err.msg.contains("only struct names do"), "{err}");
+        let err = parse("func main() { int Count = 1; return; }").unwrap_err();
+        assert!(err.msg.contains("only struct names do"), "{err}");
+    }
+
+    #[test]
+    fn errors_point_at_the_problem() {
+        let err = parse("func main() {\n  int x = ;\n}").unwrap_err();
+        assert_eq!(err.pos, Pos { line: 2, col: 11 });
+        assert!(err.msg.contains("expected an expression"), "{err}");
+        let err = parse("func main() { spin 1; }").unwrap_err();
+        assert!(err.msg.contains("function call after `spin`"), "{err}");
+        assert!(parse("func main() { print(1) }").is_err());
+        assert!(parse("let x = 1;").is_err());
+    }
+}

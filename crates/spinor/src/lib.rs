@@ -34,5 +34,5 @@ mod timers;
 pub use chan::{Chan, CloseError, SendError};
 pub use sched::{
     Config, RunError, SpinId, current, live_spins, maybe_yield, run, run_with, sleep, spin,
-    stack_remaining, yield_now,
+    stack_remaining, workers, yield_now,
 };

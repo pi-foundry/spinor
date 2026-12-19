@@ -1,0 +1,754 @@
+//! The type checker. Pure: it runs before any spin starts and reports
+//! every problem it finds, with positions.
+//!
+//! Rules checked here: known types and names, matching types everywhere
+//! (Spine has no implicit conversions), struct names capitalized and
+//! defined once, `main` present with no parameters and no return type,
+//! and a `return` at the end of every path of every function.
+//!
+//! It also records each receive's element type in the tree, so the
+//! interpreter can give the zero value when a channel is closed.
+
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+
+use crate::ast::*;
+use crate::lexer::Pos;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckError {
+    pub msg: String,
+    pub pos: Pos,
+}
+
+impl fmt::Display for CheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.pos, self.msg)
+    }
+}
+
+/// "an int", "a bool", "an Apple": a type with its article, for messages.
+fn a(ty: &Type) -> String {
+    let name = ty.to_string();
+    let vowel = name
+        .chars()
+        .next()
+        .is_some_and(|c| "aeiouAEIOU".contains(c));
+    format!("{} {name}", if vowel { "an" } else { "a" })
+}
+
+/// Names of the built-in functions.
+pub const BUILTINS: &[&str] = &["print", "sleep", "chan", "close", "len", "recv"];
+
+/// The type of an expression: a value, or nothing (a call to a function
+/// with no return type).
+#[derive(Debug, Clone, PartialEq)]
+enum Ty {
+    Void,
+    Of(Type),
+}
+
+struct Sig {
+    params: Vec<Type>,
+    ret: Option<Type>,
+}
+
+/// Check a parsed program, filling in receive element types.
+pub fn check(program: &mut Program) -> Result<(), Vec<CheckError>> {
+    let mut c = Checker {
+        structs: HashMap::new(),
+        funcs: HashMap::new(),
+        scopes: Vec::new(),
+        errors: Vec::new(),
+    };
+    c.declare(program);
+    for f in &mut program.functions {
+        c.function(f);
+    }
+    let mut errors = c.errors;
+    errors.sort_by_key(|e| (e.pos.line, e.pos.col));
+    errors.dedup();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors)
+    }
+}
+
+struct Checker {
+    structs: HashMap<String, Vec<(String, Type)>>,
+    funcs: HashMap<String, Sig>,
+    scopes: Vec<HashMap<String, Type>>,
+    errors: Vec<CheckError>,
+}
+
+impl Checker {
+    fn err(&mut self, pos: Pos, msg: impl Into<String>) {
+        self.errors.push(CheckError {
+            msg: msg.into(),
+            pos,
+        });
+    }
+
+    /// Collect structs and function signatures, and check them.
+    fn declare(&mut self, program: &Program) {
+        for s in &program.structs {
+            if self.structs.contains_key(&s.name) {
+                self.err(s.pos, format!("struct `{}` is defined twice", s.name));
+                continue;
+            }
+            self.structs.insert(s.name.clone(), s.fields.clone());
+        }
+        for s in &program.structs {
+            let mut seen = HashSet::new();
+            for (field, ty) in &s.fields {
+                if !seen.insert(field) {
+                    self.err(
+                        s.pos,
+                        format!("field `{field}` appears twice in `{}`", s.name),
+                    );
+                }
+                self.known_type(ty, s.pos);
+            }
+            if self.contains_itself(&s.name, &s.name, &mut HashSet::new()) {
+                self.err(
+                    s.pos,
+                    format!(
+                        "struct `{}` contains itself; structs are values, so it would be infinite",
+                        s.name
+                    ),
+                );
+            }
+        }
+        for f in &program.functions {
+            if BUILTINS.contains(&f.name.as_str()) {
+                self.err(f.pos, format!("`{}` is a built-in function", f.name));
+                continue;
+            }
+            if self.funcs.contains_key(&f.name) {
+                self.err(f.pos, format!("function `{}` is defined twice", f.name));
+                continue;
+            }
+            for p in &f.params {
+                self.known_type(&p.ty, f.pos);
+            }
+            if let Some(ret) = &f.ret {
+                self.known_type(ret, f.pos);
+            }
+            let sig = Sig {
+                params: f.params.iter().map(|p| p.ty.clone()).collect(),
+                ret: f.ret.clone(),
+            };
+            self.funcs.insert(f.name.clone(), sig);
+        }
+        match program.functions.iter().find(|f| f.name == "main") {
+            None => self.err(Pos { line: 1, col: 1 }, "no `main` function"),
+            Some(main) if !main.params.is_empty() || main.ret.is_some() => self.err(
+                main.pos,
+                "`main` takes no parameters and returns nothing: `func main() { ...; return; }`",
+            ),
+            Some(_) => {}
+        }
+    }
+
+    fn known_type(&mut self, ty: &Type, pos: Pos) {
+        match ty {
+            Type::Chan(elem) => self.known_type(elem, pos),
+            Type::Struct(name) if !self.structs.contains_key(name) => {
+                self.err(pos, format!("unknown type `{name}`"))
+            }
+            _ => {}
+        }
+    }
+
+    fn contains_itself(&self, target: &str, name: &str, seen: &mut HashSet<String>) -> bool {
+        if !seen.insert(name.to_string()) {
+            return false;
+        }
+        let Some(fields) = self.structs.get(name) else {
+            return false;
+        };
+        fields.iter().any(|(_, ty)| match ty {
+            Type::Struct(inner) => inner == target || self.contains_itself(target, inner, seen),
+            _ => false,
+        })
+    }
+
+    /// Whether a variable of this type can start with a zero value. A
+    /// channel cannot: it must be made with `chan(n)`.
+    fn has_zero(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Int | Type::Bool | Type::Str => true,
+            Type::Chan(_) => false,
+            // An unknown struct is reported elsewhere; don't add a second error.
+            Type::Struct(name) => self
+                .structs
+                .get(name)
+                .is_none_or(|fields| fields.iter().all(|(_, t)| self.has_zero(t))),
+        }
+    }
+
+    fn lookup(&self, name: &str) -> Option<&Type> {
+        self.scopes.iter().rev().find_map(|s| s.get(name))
+    }
+
+    fn define(&mut self, name: &str, ty: Type, pos: Pos) {
+        let scope = self.scopes.last_mut().expect("a scope");
+        if scope.contains_key(name) {
+            self.err(pos, format!("`{name}` is already declared in this block"));
+        } else {
+            scope.insert(name.to_string(), ty);
+        }
+    }
+
+    fn function(&mut self, f: &mut Function) {
+        self.scopes = vec![HashMap::new()];
+        for p in &f.params {
+            self.define(&p.name, p.ty.clone(), f.pos);
+        }
+        let ret = f.ret.clone();
+        self.block(&mut f.body, &ret);
+        if !terminates(&f.body) {
+            let msg = match &f.ret {
+                Some(t) => format!(
+                    "function `{}` must end with `return` ({}) on every path",
+                    f.name,
+                    a(t)
+                ),
+                None => format!(
+                    "function `{}` must end with `return;` on every path",
+                    f.name
+                ),
+            };
+            self.err(f.pos, msg);
+        }
+    }
+
+    fn block(&mut self, stmts: &mut [Stmt], ret: &Option<Type>) {
+        self.scopes.push(HashMap::new());
+        for stmt in stmts {
+            self.stmt(stmt, ret);
+        }
+        self.scopes.pop();
+    }
+
+    fn stmt(&mut self, stmt: &mut Stmt, ret: &Option<Type>) {
+        match stmt {
+            Stmt::Decl {
+                ty,
+                name,
+                value,
+                pos,
+            } => {
+                self.known_type(ty, *pos);
+                match value {
+                    Some(value) => self.expect(value, ty),
+                    None if !self.has_zero(ty) => {
+                        self.err(*pos, format!("`{name}` needs a value: {} has no zero value (make channels with `chan(n)`)", a(ty)))
+                    }
+                    None => {}
+                }
+                self.define(name, ty.clone(), *pos);
+            }
+            Stmt::Assign { target, value, .. } => {
+                if let Some(ty) = self.place(target) {
+                    self.expect(value, &ty);
+                }
+            }
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                self.expect(cond, &Type::Bool);
+                self.block(then, ret);
+                if let Some(otherwise) = otherwise {
+                    self.block(otherwise, ret);
+                }
+            }
+            Stmt::While { cond, body } => {
+                self.expect(cond, &Type::Bool);
+                self.block(body, ret);
+            }
+            Stmt::Return { value, pos } => match (value, ret) {
+                (None, None) => {}
+                (Some(v), Some(t)) => self.expect(v, t),
+                (Some(_), None) => self.err(*pos, "this function returns nothing: use `return;`"),
+                (None, Some(t)) => self.err(
+                    *pos,
+                    format!("this function returns {}: `return` needs a value", a(t)),
+                ),
+            },
+            Stmt::Spin { call } => {
+                if call.name == "recv" {
+                    self.err(call.pos, "cannot `spin` the built-in `recv`");
+                }
+                self.call(call, None);
+            }
+            Stmt::Yield { .. } => {}
+            Stmt::Send { chan, value, pos } => match self.expr(chan, None) {
+                Some(Ty::Of(Type::Chan(elem))) => self.expect(value, &elem),
+                Some(Ty::Of(other)) => self.err(
+                    *pos,
+                    format!("cannot send to {}; `<-` needs a channel", a(&other)),
+                ),
+                Some(Ty::Void) => self.err(*pos, "cannot send to nothing"),
+                None => {}
+            },
+            Stmt::Expr(expr) => {
+                self.expr(expr, None);
+            }
+            Stmt::Block(stmts) => self.block(stmts, ret),
+        }
+    }
+
+    /// The type of an assignment target.
+    fn place(&mut self, place: &Place) -> Option<Type> {
+        let Some(mut ty) = self.lookup(&place.name).cloned() else {
+            self.err(place.pos, format!("undeclared variable `{}`", place.name));
+            return None;
+        };
+        for field in &place.fields {
+            ty = self.field_type(&ty, field, place.pos)?;
+        }
+        Some(ty)
+    }
+
+    fn field_type(&mut self, ty: &Type, field: &str, pos: Pos) -> Option<Type> {
+        let Type::Struct(name) = ty else {
+            self.err(pos, format!("{} has no fields (`.{field}`)", a(ty)));
+            return None;
+        };
+        let found = self
+            .structs
+            .get(name)
+            .and_then(|fields| fields.iter().find(|(f, _)| f == field))
+            .map(|(_, t)| t.clone());
+        if found.is_none() {
+            self.err(pos, format!("struct `{name}` has no field `{field}`"));
+        }
+        found
+    }
+
+    /// Check `expr` where a value of type `want` is needed.
+    fn expect(&mut self, expr: &mut Expr, want: &Type) {
+        let pos = expr.pos();
+        match self.expr(expr, Some(want)) {
+            Some(Ty::Of(got)) if &got == want => {}
+            Some(Ty::Of(got)) => self.err(pos, format!("expected {}, found {}", a(want), a(&got))),
+            Some(Ty::Void) => self.err(
+                pos,
+                format!("expected {}, but this call returns nothing", a(want)),
+            ),
+            None => {}
+        }
+    }
+
+    /// The value type of `expr`, or `None` after reporting an error.
+    fn value(&mut self, expr: &mut Expr, hint: Option<&Type>) -> Option<Type> {
+        let pos = expr.pos();
+        match self.expr(expr, hint)? {
+            Ty::Of(t) => Some(t),
+            Ty::Void => {
+                self.err(pos, "this call returns nothing, so it has no value");
+                None
+            }
+        }
+    }
+
+    /// `hint` is the type the context wants; only `chan(n)` needs it.
+    fn expr(&mut self, expr: &mut Expr, hint: Option<&Type>) -> Option<Ty> {
+        let ty = match expr {
+            Expr::Int(..) => Type::Int,
+            Expr::Str(..) => Type::Str,
+            Expr::Bool(..) => Type::Bool,
+            Expr::Var { name, pos } => match self.lookup(name) {
+                Some(t) => t.clone(),
+                None => {
+                    let msg = format!("undeclared variable `{name}`");
+                    self.err(*pos, msg);
+                    return None;
+                }
+            },
+            Expr::Call(call) => return self.call(call, hint),
+            Expr::Field { expr, field, pos } => {
+                let base = self.value(expr, None)?;
+                self.field_type(&base, field, *pos)?
+            }
+            Expr::StructLit { name, fields, pos } => {
+                let Some(def) = self.structs.get(name).cloned() else {
+                    self.err(*pos, format!("unknown struct `{name}`"));
+                    return None;
+                };
+                let mut given = HashSet::new();
+                for (field, value) in fields.iter_mut() {
+                    if !given.insert(field.clone()) {
+                        self.err(*pos, format!("field `{field}` is given twice"));
+                    }
+                    match def.iter().find(|(f, _)| f == field) {
+                        Some((_, t)) => self.expect(value, t),
+                        None => self.err(*pos, format!("struct `{name}` has no field `{field}`")),
+                    }
+                }
+                for (field, t) in &def {
+                    if !given.contains(field) && !self.has_zero(t) {
+                        self.err(*pos, format!("field `{field}` ({t}) needs a value"));
+                    }
+                }
+                Type::Struct(name.clone())
+            }
+            Expr::Unary { op, expr, .. } => {
+                let want = if *op == UnaryOp::Neg {
+                    Type::Int
+                } else {
+                    Type::Bool
+                };
+                self.expect(expr, &want);
+                want
+            }
+            Expr::Recv { chan, elem, pos } => match self.value(chan, None)? {
+                Type::Chan(t) => {
+                    *elem = Some((*t).clone());
+                    *t
+                }
+                other => {
+                    self.err(
+                        *pos,
+                        format!("cannot receive from {}; `<-` needs a channel", a(&other)),
+                    );
+                    return None;
+                }
+            },
+            Expr::Binary {
+                op,
+                left,
+                right,
+                pos,
+            } => {
+                let pos = *pos;
+                match op {
+                    BinaryOp::And | BinaryOp::Or => {
+                        self.expect(left, &Type::Bool);
+                        self.expect(right, &Type::Bool);
+                        Type::Bool
+                    }
+                    BinaryOp::Eq | BinaryOp::Ne => {
+                        let l = self.value(left, None)?;
+                        let r = self.value(right, Some(&l))?;
+                        if l != r {
+                            self.err(pos, format!("cannot compare {} with {}", a(&l), a(&r)));
+                        }
+                        Type::Bool
+                    }
+                    BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+                        self.expect(left, &Type::Int);
+                        self.expect(right, &Type::Int);
+                        Type::Bool
+                    }
+                    BinaryOp::Add => {
+                        let l = self.value(left, None)?;
+                        if l != Type::Int && l != Type::Str {
+                            self.err(pos, format!("`+` needs ints or strings, found {}", a(&l)));
+                            return None;
+                        }
+                        self.expect(right, &l);
+                        l
+                    }
+                    BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                        self.expect(left, &Type::Int);
+                        self.expect(right, &Type::Int);
+                        Type::Int
+                    }
+                }
+            }
+        };
+        Some(Ty::Of(ty))
+    }
+
+    fn arity(&mut self, call: &Call, n: usize) -> bool {
+        if call.args.len() == n {
+            return true;
+        }
+        let msg = format!(
+            "`{}` takes {n} argument(s), got {}",
+            call.name,
+            call.args.len()
+        );
+        self.err(call.pos, msg);
+        false
+    }
+
+    fn call(&mut self, call: &mut Call, hint: Option<&Type>) -> Option<Ty> {
+        match call.name.as_str() {
+            "print" => {
+                for arg in &mut call.args {
+                    self.value(arg, None);
+                }
+                Some(Ty::Void)
+            }
+            "sleep" => {
+                if self.arity(call, 1) {
+                    self.expect(&mut call.args[0], &Type::Int);
+                }
+                Some(Ty::Void)
+            }
+            "chan" => {
+                if self.arity(call, 1) {
+                    self.expect(&mut call.args[0], &Type::Int);
+                }
+                match hint {
+                    Some(t @ Type::Chan(_)) => Some(Ty::Of(t.clone())),
+                    _ => {
+                        self.err(call.pos, "cannot tell what this channel carries; declare it first, as in `chan int c = chan(0);`");
+                        None
+                    }
+                }
+            }
+            "close" => {
+                if self.arity(call, 1) {
+                    match self.value(&mut call.args[0], None) {
+                        Some(Type::Chan(_)) | None => {}
+                        Some(other) => self.err(
+                            call.pos,
+                            format!("`close` needs a channel, found {}", a(&other)),
+                        ),
+                    }
+                }
+                Some(Ty::Void)
+            }
+            "len" => {
+                if self.arity(call, 1) {
+                    match self.value(&mut call.args[0], None) {
+                        Some(Type::Str | Type::Chan(_)) | None => {}
+                        Some(other) => self.err(
+                            call.pos,
+                            format!("`len` needs a string or a channel, found {}", a(&other)),
+                        ),
+                    }
+                }
+                Some(Ty::Of(Type::Int))
+            }
+            "recv" => {
+                // `recv(c, v)`: receive into variable `v`; false when closed.
+                if self.arity(call, 2) {
+                    let elem = match self.value(&mut call.args[0], None) {
+                        Some(Type::Chan(t)) => Some(*t),
+                        Some(other) => {
+                            self.err(
+                                call.pos,
+                                format!("`recv` needs a channel, found {}", a(&other)),
+                            );
+                            None
+                        }
+                        None => None,
+                    };
+                    let is_place = as_place(&call.args[1]).is_some();
+                    if !is_place {
+                        self.err(
+                            call.args[1].pos(),
+                            "the second argument of `recv` must be a variable or field",
+                        );
+                    } else if let Some(elem) = elem {
+                        self.expect(&mut call.args[1], &elem);
+                    }
+                }
+                Some(Ty::Of(Type::Bool))
+            }
+            name => {
+                let Some(sig) = self.funcs.get(name) else {
+                    let msg = format!("unknown function `{name}`");
+                    self.err(call.pos, msg);
+                    return None;
+                };
+                let (params, ret) = (sig.params.clone(), sig.ret.clone());
+                if self.arity(call, params.len()) {
+                    for (arg, want) in call.args.iter_mut().zip(&params) {
+                        self.expect(arg, want);
+                    }
+                }
+                Some(ret.map_or(Ty::Void, Ty::Of))
+            }
+        }
+    }
+}
+
+/// `v` or `v.f.g` as an assignment target, if the expression is one.
+pub fn as_place(expr: &Expr) -> Option<Place> {
+    match expr {
+        Expr::Var { name, pos } => Some(Place {
+            name: name.clone(),
+            fields: Vec::new(),
+            pos: *pos,
+        }),
+        Expr::Field { expr, field, .. } => {
+            let mut place = as_place(expr)?;
+            place.fields.push(field.clone());
+            Some(place)
+        }
+        _ => None,
+    }
+}
+
+/// Go's "terminating statement": the last statement returns on every path.
+/// A `while (true)` counts, because Spine has no `break`.
+fn terminates(stmts: &[Stmt]) -> bool {
+    match stmts.last() {
+        Some(Stmt::Return { .. }) => true,
+        Some(Stmt::Block(inner)) => terminates(inner),
+        Some(Stmt::If {
+            then,
+            otherwise: Some(otherwise),
+            ..
+        }) => terminates(then) && terminates(otherwise),
+        Some(Stmt::While {
+            cond: Expr::Bool(true, _),
+            ..
+        }) => true,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::parse;
+
+    fn errors(src: &str) -> Vec<String> {
+        let mut program = parse(src).unwrap();
+        check(&mut program)
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| e.msg)
+            .collect()
+    }
+
+    #[test]
+    fn a_good_program_passes() {
+        let src = r#"
+            struct Point { int x; int y; }
+            func add(a int, b int) int { return a + b; }
+            func show(p Point, c chan Point) { c <- p; return; }
+            func main() {
+                chan Point c = chan(1);
+                Point p = Point{x: add(1, 2)};
+                p.y = 4;
+                spin show(p, c);
+                Point q;
+                bool ok = recv(c, q);
+                print(q.x == 3 && ok, len("hi"));
+                return;
+            }"#;
+        assert_eq!(errors(src), Vec::<String>::new());
+    }
+
+    #[test]
+    fn returns_are_mandatory_on_every_path() {
+        assert_eq!(
+            errors("func main() { }"),
+            ["function `main` must end with `return;` on every path"]
+        );
+        let src = "func f(a int) int { if (a > 0) { return 1; } } func main() { return; }";
+        assert_eq!(
+            errors(src),
+            ["function `f` must end with `return` (an int) on every path"]
+        );
+        let ok = "func f(a int) int { if (a > 0) { return 1; } else { return 2; } } func main() { return; }";
+        assert_eq!(errors(ok), Vec::<String>::new());
+        let ok = "func f() int { while (true) { yield; } } func main() { return; }";
+        assert_eq!(errors(ok), Vec::<String>::new());
+    }
+
+    #[test]
+    fn types_must_match() {
+        assert_eq!(
+            errors("func main() { int x = \"a\"; return; }"),
+            ["expected an int, found a string"]
+        );
+        assert_eq!(
+            errors("func main() { bool b = 1 == \"a\"; return; }"),
+            ["cannot compare an int with a string"]
+        );
+        assert_eq!(
+            errors("func main() { if (1) { } return; }"),
+            ["expected a bool, found an int"]
+        );
+        let src = "func f() { return; } func main() { int x = f(); return; }";
+        assert_eq!(
+            errors(src),
+            ["expected an int, but this call returns nothing"]
+        );
+    }
+
+    #[test]
+    fn channels_need_a_declared_type_and_a_value() {
+        assert_eq!(
+            errors("func main() { print(chan(0)); return; }"),
+            [
+                "cannot tell what this channel carries; declare it first, as in `chan int c = chan(0);`"
+            ]
+        );
+        assert_eq!(
+            errors("func main() { chan int c; return; }"),
+            ["`c` needs a value: a chan int has no zero value (make channels with `chan(n)`)"]
+        );
+        assert_eq!(
+            errors("func main() { chan int c = chan(0); c <- \"x\"; return; }"),
+            ["expected an int, found a string"]
+        );
+    }
+
+    #[test]
+    fn structs_are_checked() {
+        assert_eq!(
+            errors("struct A { B b; } struct B { A a; } func main() { return; }"),
+            [
+                "struct `A` contains itself; structs are values, so it would be infinite",
+                "struct `B` contains itself; structs are values, so it would be infinite"
+            ]
+        );
+        let src = "struct P { int x; } func main() { P p = P{y: 1}; p.z = 2; return; }";
+        assert_eq!(
+            errors(src),
+            ["struct `P` has no field `y`", "struct `P` has no field `z`"]
+        );
+        assert_eq!(errors("func main() { Q q; return; }"), ["unknown type `Q`"]);
+    }
+
+    #[test]
+    fn names_calls_and_main() {
+        assert_eq!(errors("func f() { return; }"), ["no `main` function"]);
+        assert_eq!(
+            errors("func main() { g(); return; }"),
+            ["unknown function `g`"]
+        );
+        assert_eq!(
+            errors("func main() { int x = 1; int x = 2; return; }"),
+            ["`x` is already declared in this block"]
+        );
+        assert_eq!(
+            errors("func main(a int) { return; }"),
+            ["`main` takes no parameters and returns nothing: `func main() { ...; return; }`"]
+        );
+        assert_eq!(
+            errors("func print() { return; } func main() { return; }"),
+            ["`print` is a built-in function"]
+        );
+    }
+
+    #[test]
+    fn receive_types_are_recorded() {
+        let mut program =
+            parse("func main() { chan string c = chan(1); c <- \"a\"; string s = <-c; return; }")
+                .unwrap();
+        check(&mut program).unwrap();
+        let Stmt::Decl {
+            value: Some(Expr::Recv { elem, .. }),
+            ..
+        } = &program.functions[0].body[2]
+        else {
+            panic!()
+        };
+        assert_eq!(elem, &Some(Type::Str));
+    }
+}

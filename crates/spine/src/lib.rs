@@ -1,15 +1,24 @@
-//! toy (working name): a tiny C-like language for trying spinor.
+//! Spine: a small C-like language that runs on spinor.
 //!
 //! ```text
-//! fn main() {
-//!     let c = chan(0);
+//! struct Point { int x; int y; }
+//!
+//! func producer(c chan Point) {
+//!     c <- Point{x: 1, y: 2};
+//!     close(c);
+//!     return;
+//! }
+//!
+//! func main() {
+//!     chan Point c = chan(0);
 //!     spin producer(c);
 //!     print(<-c);
+//!     return;
 //! }
-//! fn producer(c) { c <- 42; }
 //! ```
 //!
 //! The pipeline is `lex` -> `parse` -> `check` (all pure) -> `run`.
+//! Spine is one client of spinor: spinor knows nothing about Spine.
 
 pub mod ast;
 pub mod check;
@@ -22,7 +31,7 @@ use std::fmt;
 
 pub use interp::{Options, Output, RunError, RuntimeError};
 
-/// A problem found before running: a syntax error or a failed check.
+/// A problem found before running: a syntax error or a type error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompileError {
     pub msg: String,
@@ -35,15 +44,15 @@ impl fmt::Display for CompileError {
     }
 }
 
-/// Parse and check a program.
+/// Parse and type-check a program.
 pub fn compile(src: &str) -> Result<ast::Program, Vec<CompileError>> {
-    let program = parser::parse(src).map_err(|e| {
+    let mut program = parser::parse(src).map_err(|e| {
         vec![CompileError {
             msg: e.msg,
             pos: e.pos,
         }]
     })?;
-    check::check(&program).map_err(|errs| {
+    check::check(&mut program).map_err(|errs| {
         errs.into_iter()
             .map(|e| CompileError {
                 msg: e.msg,

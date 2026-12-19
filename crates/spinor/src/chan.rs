@@ -5,12 +5,11 @@
 //! switch spins. They return a decision, and [`Chan`] acts on it: wake a
 //! spin, or park the current one.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::sched;
+use crate::sched::{self, SpinRef};
 
 /// What a send decided.
 #[derive(Debug, PartialEq)]
@@ -21,6 +20,8 @@ pub(crate) enum SendStep<T, W> {
     DoneWake(W),
     /// No room and no receiver: the sender is queued and must park.
     Park,
+    /// It would have to wait, but the caller is not a spin. The value comes back.
+    WouldBlock(T),
     /// The channel is closed. The value comes back.
     Closed(T),
 }
@@ -33,6 +34,8 @@ pub(crate) enum RecvStep<T, W> {
     ValueWake(T, W),
     /// The receiver is queued and must park.
     Park,
+    /// It would have to wait, but the caller is not a spin.
+    WouldBlock,
     /// Closed and empty.
     Closed,
 }
@@ -67,7 +70,7 @@ impl<T, W: Copy + PartialEq> ChanCore<T, W> {
     }
 
     /// `chansend`: closed, then a waiting receiver, then buffer room, then park.
-    pub(crate) fn send(&mut self, me: W, value: T) -> SendStep<T, W> {
+    pub(crate) fn send(&mut self, me: Option<W>, value: T) -> SendStep<T, W> {
         if self.closed {
             return SendStep::Closed(value);
         }
@@ -81,13 +84,18 @@ impl<T, W: Copy + PartialEq> ChanCore<T, W> {
             self.buf.push_back(value);
             return SendStep::Done;
         }
-        self.sendq.push_back((me, value));
-        SendStep::Park
+        match me {
+            Some(me) => {
+                self.sendq.push_back((me, value));
+                SendStep::Park
+            }
+            None => SendStep::WouldBlock(value),
+        }
     }
 
     /// `chanrecv`: buffer first (even after close), then a waiting sender,
     /// then closed, then park.
-    pub(crate) fn recv(&mut self, me: W) -> RecvStep<T, W> {
+    pub(crate) fn recv(&mut self, me: Option<W>) -> RecvStep<T, W> {
         if let Some(value) = self.buf.pop_front() {
             // A parked sender means the buffer was full: its value moves to
             // the tail of the buffer (Go's `recv`, buffered case).
@@ -106,8 +114,13 @@ impl<T, W: Copy + PartialEq> ChanCore<T, W> {
         if self.closed {
             return RecvStep::Closed;
         }
-        self.recvq.push_back(me);
-        RecvStep::Park
+        match me {
+            Some(me) => {
+                self.recvq.push_back(me);
+                RecvStep::Park
+            }
+            None => RecvStep::WouldBlock,
+        }
     }
 
     /// `closechan`: mark closed and return every waiting spin to wake.
@@ -181,26 +194,26 @@ impl fmt::Display for CloseError {
 
 impl std::error::Error for CloseError {}
 
-/// A Go-style channel between spins of one [`run`](crate::run).
+/// A Go-style channel between spins, safe to share between threads.
 ///
 /// `Chan::new(0)` is unbuffered: a send waits for a receiver. `Chan::new(n)`
-/// buffers up to `n` values. Clones share the same channel. A blocking
-/// operation outside a spin panics.
+/// buffers up to `n` values. Clones share the same channel. An operation
+/// that would have to wait panics when called outside a spin.
 pub struct Chan<T> {
-    core: Rc<RefCell<ChanCore<T, usize>>>,
+    core: Arc<Mutex<ChanCore<T, SpinRef>>>,
 }
 
 impl<T> Clone for Chan<T> {
     fn clone(&self) -> Self {
         Chan {
-            core: Rc::clone(&self.core),
+            core: Arc::clone(&self.core),
         }
     }
 }
 
 impl<T> fmt::Debug for Chan<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let core = self.core.borrow();
+        let core = self.lock();
         f.debug_struct("Chan")
             .field("len", &core.len())
             .field("cap", &core.cap())
@@ -209,35 +222,40 @@ impl<T> fmt::Debug for Chan<T> {
     }
 }
 
-/// Used as the waiter id when a non-blocking operation runs outside a spin.
-const NO_SPIN: usize = usize::MAX;
-
 impl<T> Chan<T> {
     pub fn new(cap: usize) -> Self {
         Chan {
-            core: Rc::new(RefCell::new(ChanCore::new(cap))),
+            core: Arc::new(Mutex::new(ChanCore::new(cap))),
         }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, ChanCore<T, SpinRef>> {
+        self.core.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Send `value`, parking the current spin until there is room or a
     /// receiver. Fails if the channel is (or becomes) closed.
     pub fn send(&self, value: T) -> Result<(), SendError<T>> {
-        let me = sched::current_slot().unwrap_or(NO_SPIN);
-        let step = self.core.borrow_mut().send(me, value);
-        match step {
+        let me = sched::current_spin();
+        let mut core = self.lock();
+        match core.send(me, value) {
             SendStep::Done => Ok(()),
             SendStep::DoneWake(receiver) => {
-                sched::ready(receiver);
+                // Wake only after unlocking, as Go does.
+                drop(core);
+                sched::wake(receiver);
                 Ok(())
             }
             SendStep::Closed(value) => Err(SendError(value)),
+            SendStep::WouldBlock(_) => panic!("spinor: blocking channel send outside a spin"),
             SendStep::Park => {
-                assert!(
-                    me != NO_SPIN,
-                    "spinor: blocking channel send outside a spin"
-                );
+                // Mark ourselves parking while the lock still hides us, so a
+                // receiver on another thread cannot resume us too early.
+                sched::prepare_park();
+                drop(core);
                 sched::park();
-                let result = self.core.borrow_mut().take_send_result(me);
+                let me = me.expect("parked without a spin");
+                let result = self.lock().take_send_result(me);
                 result
                     .expect("spinor: sender woken without a result")
                     .map_err(SendError)
@@ -248,22 +266,23 @@ impl<T> Chan<T> {
     /// Receive a value, parking the current spin until one arrives.
     /// Returns `None` once the channel is closed and empty.
     pub fn recv(&self) -> Option<T> {
-        let me = sched::current_slot().unwrap_or(NO_SPIN);
-        let step = self.core.borrow_mut().recv(me);
-        match step {
+        let me = sched::current_spin();
+        let mut core = self.lock();
+        match core.recv(me) {
             RecvStep::Value(value) => Some(value),
             RecvStep::ValueWake(value, sender) => {
-                sched::ready(sender);
+                drop(core);
+                sched::wake(sender);
                 Some(value)
             }
             RecvStep::Closed => None,
+            RecvStep::WouldBlock => panic!("spinor: blocking channel receive outside a spin"),
             RecvStep::Park => {
-                assert!(
-                    me != NO_SPIN,
-                    "spinor: blocking channel receive outside a spin"
-                );
+                sched::prepare_park();
+                drop(core);
                 sched::park();
-                let result = self.core.borrow_mut().take_recv_result(me);
+                let me = me.expect("parked without a spin");
+                let result = self.lock().take_recv_result(me);
                 result.expect("spinor: receiver woken without a result")
             }
         }
@@ -272,17 +291,17 @@ impl<T> Chan<T> {
     /// Close the channel. Waiting receivers get `None`; waiting senders get
     /// their value back in a [`SendError`].
     pub fn close(&self) -> Result<(), CloseError> {
-        // Wake only after the borrow ends, like Go readies after unlocking.
-        let wake = self.core.borrow_mut().close()?;
+        // Wake only after unlocking, like Go's `closechan`.
+        let wake = self.lock().close()?;
         for spin in wake {
-            sched::ready(spin);
+            sched::wake(spin);
         }
         Ok(())
     }
 
     /// Values in the buffer now.
     pub fn len(&self) -> usize {
-        self.core.borrow().len()
+        self.lock().len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -290,16 +309,16 @@ impl<T> Chan<T> {
     }
 
     pub fn cap(&self) -> usize {
-        self.core.borrow().cap()
+        self.lock().cap()
     }
 
     pub fn is_closed(&self) -> bool {
-        self.core.borrow().is_closed()
+        self.lock().is_closed()
     }
 
     /// Whether both handles refer to the same channel (Go's `==` on channels).
     pub fn same_channel(&self, other: &Chan<T>) -> bool {
-        Rc::ptr_eq(&self.core, &other.core)
+        Arc::ptr_eq(&self.core, &other.core)
     }
 }
 
@@ -312,8 +331,8 @@ mod tests {
     #[test]
     fn unbuffered_receiver_first_gets_value_handed_over() {
         let mut c = Core::new(0);
-        assert_eq!(c.recv(1), RecvStep::Park);
-        assert_eq!(c.send(2, "x"), SendStep::DoneWake(1));
+        assert_eq!(c.recv(Some(1)), RecvStep::Park);
+        assert_eq!(c.send(Some(2), "x"), SendStep::DoneWake(1));
         assert_eq!(c.take_recv_result(1), Some(Some("x")));
         assert_eq!(c.take_recv_result(1), None);
     }
@@ -321,35 +340,35 @@ mod tests {
     #[test]
     fn unbuffered_sender_first_parks_until_received() {
         let mut c = Core::new(0);
-        assert_eq!(c.send(1, "x"), SendStep::Park);
-        assert_eq!(c.recv(2), RecvStep::ValueWake("x", 1));
+        assert_eq!(c.send(Some(1), "x"), SendStep::Park);
+        assert_eq!(c.recv(Some(2)), RecvStep::ValueWake("x", 1));
         assert_eq!(c.take_send_result(1), Some(Ok(())));
     }
 
     #[test]
     fn buffered_fills_then_parks_sender() {
         let mut c = Core::new(2);
-        assert_eq!(c.send(1, "a"), SendStep::Done);
-        assert_eq!(c.send(1, "b"), SendStep::Done);
-        assert_eq!(c.send(1, "c"), SendStep::Park);
+        assert_eq!(c.send(Some(1), "a"), SendStep::Done);
+        assert_eq!(c.send(Some(1), "b"), SendStep::Done);
+        assert_eq!(c.send(Some(1), "c"), SendStep::Park);
         assert_eq!(c.len(), 2);
     }
 
     #[test]
     fn receive_from_full_buffer_moves_parked_senders_value_in() {
         let mut c = Core::new(1);
-        assert_eq!(c.send(1, "a"), SendStep::Done);
-        assert_eq!(c.send(2, "b"), SendStep::Park);
-        assert_eq!(c.recv(3), RecvStep::ValueWake("a", 2));
+        assert_eq!(c.send(Some(1), "a"), SendStep::Done);
+        assert_eq!(c.send(Some(2), "b"), SendStep::Park);
+        assert_eq!(c.recv(Some(3)), RecvStep::ValueWake("a", 2));
         assert_eq!(c.take_send_result(2), Some(Ok(())));
-        assert_eq!(c.recv(3), RecvStep::Value("b"));
+        assert_eq!(c.recv(Some(3)), RecvStep::Value("b"));
     }
 
     #[test]
     fn close_wakes_receivers_with_none() {
         let mut c = Core::new(0);
-        assert_eq!(c.recv(1), RecvStep::Park);
-        assert_eq!(c.recv(2), RecvStep::Park);
+        assert_eq!(c.recv(Some(1)), RecvStep::Park);
+        assert_eq!(c.recv(Some(2)), RecvStep::Park);
         assert_eq!(c.close(), Ok(vec![1, 2]));
         assert_eq!(c.take_recv_result(1), Some(None));
         assert_eq!(c.take_recv_result(2), Some(None));
@@ -358,7 +377,7 @@ mod tests {
     #[test]
     fn close_gives_parked_senders_their_value_back() {
         let mut c = Core::new(0);
-        assert_eq!(c.send(1, "x"), SendStep::Park);
+        assert_eq!(c.send(Some(1), "x"), SendStep::Park);
         assert_eq!(c.close(), Ok(vec![1]));
         assert_eq!(c.take_send_result(1), Some(Err("x")));
     }
@@ -366,11 +385,18 @@ mod tests {
     #[test]
     fn buffer_drains_after_close_then_reports_closed() {
         let mut c = Core::new(2);
-        assert_eq!(c.send(1, "a"), SendStep::Done);
+        assert_eq!(c.send(Some(1), "a"), SendStep::Done);
         assert!(c.close().is_ok());
-        assert_eq!(c.send(1, "b"), SendStep::Closed("b"));
-        assert_eq!(c.recv(2), RecvStep::Value("a"));
-        assert_eq!(c.recv(2), RecvStep::Closed);
+        assert_eq!(c.send(Some(1), "b"), SendStep::Closed("b"));
+        assert_eq!(c.recv(Some(2)), RecvStep::Value("a"));
+        assert_eq!(c.recv(Some(2)), RecvStep::Closed);
+    }
+
+    #[test]
+    fn callers_outside_a_spin_get_would_block() {
+        let mut c = Core::new(0);
+        assert_eq!(c.send(None, "x"), SendStep::WouldBlock("x"));
+        assert_eq!(c.recv(None), RecvStep::WouldBlock);
     }
 
     #[test]
@@ -383,9 +409,9 @@ mod tests {
     #[test]
     fn waiters_are_served_in_fifo_order() {
         let mut c = Core::new(0);
-        assert_eq!(c.recv(1), RecvStep::Park);
-        assert_eq!(c.recv(2), RecvStep::Park);
-        assert_eq!(c.send(9, "a"), SendStep::DoneWake(1));
-        assert_eq!(c.send(9, "b"), SendStep::DoneWake(2));
+        assert_eq!(c.recv(Some(1)), RecvStep::Park);
+        assert_eq!(c.recv(Some(2)), RecvStep::Park);
+        assert_eq!(c.send(Some(9), "a"), SendStep::DoneWake(1));
+        assert_eq!(c.send(Some(9), "b"), SendStep::DoneWake(2));
     }
 }

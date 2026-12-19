@@ -2,13 +2,15 @@
 // no spin can run and no timer is pending, and stops, like Go's
 // "all goroutines are asleep - deadlock!".
 
-fn wait(c) {
+func wait(c chan int) {
     print("waiting...");
     print(<-c);
+    return;
 }
 
-fn main() {
-    let c = chan(0);
+func main() {
+    chan int c = chan(0);
     spin wait(c);
     <-c;
+    return;
 }

@@ -1,0 +1,33 @@
+// Two spins pass a counter back and forth over unbuffered channels.
+// Each send waits until the other side receives, so the order is fixed
+// even when the spins run on different threads.
+//
+// The last return goes to its own `done` channel. An earlier version had
+// main receive it from `ping`, which raced with the ping player: harmless
+// on one worker thread, a deadlock on four.
+
+func player(name string, inbox chan int, outbox chan int, rounds int, done chan int) {
+    int i = 0;
+    while (i < rounds) {
+        int ball = <-inbox;
+        print(name, ball);
+        i = i + 1;
+        if (i == rounds && name == "pong") {
+            done <- ball + 1;
+        } else {
+            outbox <- ball + 1;
+        }
+    }
+    return;
+}
+
+func main() {
+    chan int ping = chan(0);
+    chan int pong = chan(0);
+    chan int done = chan(0);
+    spin player("ping", ping, pong, 3, done);
+    spin player("pong", pong, ping, 3, done);
+    ping <- 0;                 // serve
+    print("final", <-done);
+    return;
+}

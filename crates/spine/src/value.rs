@@ -1,0 +1,100 @@
+//! Runtime values. Everything is a value: assigning, passing to a
+//! function, starting a spin or sending on a channel copies it. Only a
+//! channel is a handle: copies refer to the same channel.
+
+use std::fmt;
+use std::sync::Arc;
+
+/// The names of a struct and its fields, shared by all its values.
+#[derive(Debug, PartialEq, Eq)]
+pub struct StructInfo {
+    pub name: String,
+    pub fields: Vec<String>,
+}
+
+#[derive(Clone)]
+pub enum Value {
+    Int(i64),
+    Bool(bool),
+    Str(Arc<str>),
+    Chan(spinor::Chan<Value>),
+    Struct(Arc<StructInfo>, Vec<Value>),
+}
+
+impl Value {
+    pub fn type_name(&self) -> String {
+        match self {
+            Value::Int(_) => "int".into(),
+            Value::Bool(_) => "bool".into(),
+            Value::Str(_) => "string".into(),
+            Value::Chan(_) => "chan".into(),
+            Value::Struct(info, _) => info.name.clone(),
+        }
+    }
+
+    /// `==`. The checker makes sure both sides have the same type.
+    pub fn equals(&self, other: &Value) -> bool {
+        match (self, other) {
+            (Value::Int(a), Value::Int(b)) => a == b,
+            (Value::Bool(a), Value::Bool(b)) => a == b,
+            (Value::Str(a), Value::Str(b)) => a == b,
+            (Value::Chan(a), Value::Chan(b)) => a.same_channel(b),
+            (Value::Struct(a, x), Value::Struct(b, y)) => {
+                a == b && x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.equals(q))
+            }
+            _ => false,
+        }
+    }
+
+    pub fn field(&self, name: &str) -> Option<&Value> {
+        match self {
+            Value::Struct(info, values) => info
+                .fields
+                .iter()
+                .position(|f| f == name)
+                .map(|i| &values[i]),
+            _ => None,
+        }
+    }
+
+    pub fn field_mut(&mut self, name: &str) -> Option<&mut Value> {
+        match self {
+            Value::Struct(info, values) => info
+                .fields
+                .iter()
+                .position(|f| f == name)
+                .map(|i| &mut values[i]),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Int(n) => write!(f, "{n}"),
+            Value::Bool(b) => write!(f, "{b}"),
+            Value::Str(s) => f.write_str(s),
+            Value::Chan(c) => write!(f, "chan({})", c.cap()),
+            Value::Struct(info, values) => {
+                write!(f, "{}{{", info.name)?;
+                for (i, (name, value)) in info.fields.iter().zip(values).enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{name}: {value:?}")?;
+                }
+                f.write_str("}")
+            }
+        }
+    }
+}
+
+impl fmt::Debug for Value {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Value::Str(s) => write!(f, "{s:?}"),
+            other => write!(f, "{other}"),
+        }
+    }
+}

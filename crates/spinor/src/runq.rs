@@ -37,6 +37,25 @@ impl<T> RunQueue<T> {
     pub(crate) fn len(&self) -> usize {
         self.queue.len() + usize::from(self.next.is_some())
     }
+
+    /// Add items to the back, in order.
+    pub(crate) fn extend(&mut self, items: impl IntoIterator<Item = T>) {
+        self.queue.extend(items);
+    }
+
+    /// Take the older half of the queue for another worker (Go's
+    /// `runqgrab`). The `next` slot is taken only when `take_next` is set
+    /// and the queue is empty, because its owner will probably run it soon.
+    pub(crate) fn steal_half(&mut self, take_next: bool) -> Vec<T> {
+        let n = self.queue.len().div_ceil(2);
+        if n > 0 {
+            return self.queue.drain(..n).collect();
+        }
+        if take_next {
+            return self.next.take().into_iter().collect();
+        }
+        Vec::new()
+    }
 }
 
 #[cfg(test)]
@@ -61,6 +80,18 @@ mod tests {
         assert_eq!(q.len(), 2);
         assert_eq!(q.pop(), Some(9));
         assert_eq!(q.pop(), Some(1));
+    }
+
+    #[test]
+    fn steal_takes_the_older_half_and_next_only_last() {
+        let mut q = RunQueue::new();
+        q.extend([1, 2, 3]);
+        q.push_next(9);
+        assert_eq!(q.steal_half(false), vec![1, 2]);
+        assert_eq!(q.steal_half(false), vec![3]);
+        assert_eq!(q.steal_half(false), Vec::<i32>::new());
+        assert_eq!(q.steal_half(true), vec![9]);
+        assert_eq!(q.pop(), None);
     }
 
     #[test]

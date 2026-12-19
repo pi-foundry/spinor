@@ -20,9 +20,9 @@ pub enum Tok {
     Int(i64),
     Str(String),
     Ident(String),
-    // Keywords
-    Fn,
-    Let,
+    // Keywords (all lowercase)
+    Func,
+    Struct,
     If,
     Else,
     While,
@@ -31,7 +31,11 @@ pub enum Tok {
     Yield,
     True,
     False,
-    Nil,
+    // Type keywords
+    IntType,
+    BoolType,
+    StringType,
+    Chan,
     // Punctuation
     LParen,
     RParen,
@@ -39,6 +43,8 @@ pub enum Tok {
     RBrace,
     Comma,
     Semi,
+    Dot,
+    Colon,
     Assign,
     Eq,
     Ne,
@@ -65,8 +71,8 @@ impl fmt::Display for Tok {
             Tok::Int(n) => return write!(f, "number {n}"),
             Tok::Str(_) => "string",
             Tok::Ident(name) => return write!(f, "name `{name}`"),
-            Tok::Fn => "`fn`",
-            Tok::Let => "`let`",
+            Tok::Func => "`func`",
+            Tok::Struct => "`struct`",
             Tok::If => "`if`",
             Tok::Else => "`else`",
             Tok::While => "`while`",
@@ -75,7 +81,12 @@ impl fmt::Display for Tok {
             Tok::Yield => "`yield`",
             Tok::True => "`true`",
             Tok::False => "`false`",
-            Tok::Nil => "`nil`",
+            Tok::IntType => "`int`",
+            Tok::BoolType => "`bool`",
+            Tok::StringType => "`string`",
+            Tok::Chan => "`chan`",
+            Tok::Dot => "`.`",
+            Tok::Colon => "`:`",
             Tok::LParen => "`(`",
             Tok::RParen => "`)`",
             Tok::LBrace => "`{`",
@@ -254,8 +265,8 @@ impl Lexer {
             self.bump();
         }
         match text.as_str() {
-            "fn" => Tok::Fn,
-            "let" => Tok::Let,
+            "func" => Tok::Func,
+            "struct" => Tok::Struct,
             "if" => Tok::If,
             "else" => Tok::Else,
             "while" => Tok::While,
@@ -264,7 +275,10 @@ impl Lexer {
             "yield" => Tok::Yield,
             "true" => Tok::True,
             "false" => Tok::False,
-            "nil" => Tok::Nil,
+            "int" => Tok::IntType,
+            "bool" => Tok::BoolType,
+            "string" => Tok::StringType,
+            "chan" => Tok::Chan,
             _ => Tok::Ident(text),
         }
     }
@@ -323,6 +337,8 @@ impl Lexer {
             ('}', _) => Tok::RBrace,
             (',', _) => Tok::Comma,
             (';', _) => Tok::Semi,
+            ('.', _) => Tok::Dot,
+            (':', _) => Tok::Colon,
             ('=', _) => Tok::Assign,
             ('<', _) => Tok::Lt,
             ('>', _) => Tok::Gt,
@@ -354,11 +370,13 @@ mod tests {
     #[test]
     fn keywords_names_and_numbers() {
         assert_eq!(
-            toks("fn spin yield main 1_000"),
+            toks("func spin yield int chan main 1_000"),
             [
-                Tok::Fn,
+                Tok::Func,
                 Tok::Spin,
                 Tok::Yield,
+                Tok::IntType,
+                Tok::Chan,
                 Tok::Ident("main".into()),
                 Tok::Int(1000),
                 Tok::Eof
@@ -401,8 +419,8 @@ mod tests {
 
     #[test]
     fn errors_have_positions() {
-        let err = lex("let s = \"open").unwrap_err();
-        assert_eq!(err.pos, Pos { line: 1, col: 9 });
+        let err = lex("string s = \"open").unwrap_err();
+        assert_eq!(err.pos, Pos { line: 1, col: 12 });
         assert!(lex("a # b").is_err());
         assert!(lex("12ab").is_err());
     }

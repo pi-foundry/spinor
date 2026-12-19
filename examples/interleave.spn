@@ -1,0 +1,22 @@
+// Three workers take turns. Each `yield` sends a spin to the back of its
+// worker's queue. With one worker thread (--workers 1) the order is fixed,
+// and like Go the newest spin runs first. With more workers the spins run
+// at the same time and the order changes from run to run.
+
+func worker(name string, n int) {
+    int i = 0;
+    while (i < n) {
+        print(name, i);
+        yield;
+        i = i + 1;
+    }
+    return;
+}
+
+func main() {
+    spin worker("a", 3);
+    spin worker("b", 3);
+    spin worker("c", 3);
+    print("main is done; the program waits for the spins");
+    return;
+}

@@ -1,0 +1,552 @@
+//! A tree-walking interpreter on top of spinor.
+//!
+//! Each spin evaluates the tree on its own stack, so `yield`, `sleep` and
+//! channel operations simply call spinor and the whole Rust call chain of
+//! that spin pauses. Spins may run on any worker thread, and may move
+//! between threads at those points. They share no mutable data: every
+//! value is copied, and channels are the only shared objects.
+
+use std::collections::HashMap;
+use std::fmt;
+use std::io::Write;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crate::ast::*;
+use crate::check::as_place;
+use crate::lexer::Pos;
+use crate::value::{StructInfo, Value};
+
+/// An error while running. It stops the whole program, like a Go panic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeError {
+    pub msg: String,
+    pub pos: Pos,
+}
+
+impl fmt::Display for RuntimeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {}", self.pos, self.msg)
+    }
+}
+
+fn err<T>(pos: Pos, msg: impl Into<String>) -> Result<T, RuntimeError> {
+    Err(RuntimeError {
+        msg: msg.into(),
+        pos,
+    })
+}
+
+/// Why a program stopped early.
+#[derive(Debug)]
+pub enum RunError {
+    Runtime(RuntimeError),
+    /// Every remaining spin is blocked.
+    Deadlock {
+        blocked: usize,
+    },
+    Spinor(spinor::RunError),
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RunError::Runtime(e) => write!(f, "runtime error at {e}"),
+            RunError::Deadlock { blocked } => {
+                write!(f, "all spins are asleep - deadlock! ({blocked} blocked)")
+            }
+            RunError::Spinor(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for RunError {}
+
+/// Settings for one run.
+#[derive(Debug, Clone)]
+pub struct Options {
+    /// Bytes of stack per spin (default 8 MiB, like a C thread). The OS
+    /// backs only the pages a spin touches.
+    pub stack_size: usize,
+    /// Stack bytes kept free: a call that would leave less than this fails
+    /// with a clean "stack overflow" error instead of hitting the guard page.
+    pub stack_reserve: usize,
+    /// Worker threads (default: one per CPU). 1 gives a fixed order.
+    pub workers: usize,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            stack_size: 8 * 1024 * 1024,
+            stack_reserve: 64 * 1024,
+            workers: std::thread::available_parallelism().map_or(1, |n| n.get()),
+        }
+    }
+}
+
+/// Where `print` writes. Shared by all spins on all threads.
+pub type Output = Arc<Mutex<dyn Write + Send>>;
+
+struct Inner {
+    functions: HashMap<String, Function>,
+    structs: HashMap<String, (Arc<StructInfo>, Vec<Type>)>,
+    out: Output,
+    stack_reserve: usize,
+}
+
+/// Cheap to clone: every spin holds one.
+#[derive(Clone)]
+struct Interp(Arc<Inner>);
+
+enum Flow {
+    Normal,
+    Return(Value),
+}
+
+type Scope = HashMap<String, Value>;
+
+/// Run a checked program. `main` and every spin must finish.
+pub fn run(program: &Program, out: Output, options: &Options) -> Result<(), RunError> {
+    let structs = program
+        .structs
+        .iter()
+        .map(|s| {
+            let info = StructInfo {
+                name: s.name.clone(),
+                fields: s.fields.iter().map(|(f, _)| f.clone()).collect(),
+            };
+            let types = s.fields.iter().map(|(_, t)| t.clone()).collect();
+            (s.name.clone(), (Arc::new(info), types))
+        })
+        .collect();
+    let functions = program
+        .functions
+        .iter()
+        .map(|f| (f.name.clone(), f.clone()))
+        .collect();
+    let interp = Interp(Arc::new(Inner {
+        functions,
+        structs,
+        out,
+        stack_reserve: options.stack_reserve,
+    }));
+    let config = spinor::Config::default()
+        .stack_size(options.stack_size)
+        .workers(options.workers);
+    let main_pos = program
+        .functions
+        .iter()
+        .find(|f| f.name == "main")
+        .map(|f| f.pos)
+        .unwrap_or_default();
+
+    // A runtime error in any spin is raised as a panic carrying the error.
+    // `resume_unwind` skips the panic hook, so nothing extra is printed.
+    let result = panic::catch_unwind(AssertUnwindSafe(|| {
+        spinor::run_with(config, move || {
+            interp.spin_body("main", Vec::new(), main_pos)
+        })
+    }));
+    match result {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(spinor::RunError::Deadlock { blocked })) => Err(RunError::Deadlock { blocked }),
+        Ok(Err(other)) => Err(RunError::Spinor(other)),
+        Err(payload) => match payload.downcast::<RuntimeError>() {
+            Ok(error) => Err(RunError::Runtime(*error)),
+            Err(payload) => panic::resume_unwind(payload),
+        },
+    }
+}
+
+impl Interp {
+    /// The body of a spin: call the function, and turn an error into a
+    /// panic that ends the run.
+    fn spin_body(&self, name: &str, args: Vec<Value>, pos: Pos) {
+        if let Err(error) = self.call(name, args, pos) {
+            panic::resume_unwind(Box::new(error));
+        }
+    }
+
+    fn zero(&self, ty: &Type) -> Value {
+        match ty {
+            Type::Int => Value::Int(0),
+            Type::Bool => Value::Bool(false),
+            Type::Str => Value::Str("".into()),
+            // The checker rejects channels without a value; this is only
+            // reached by `<-` on a closed `chan chan T`.
+            Type::Chan(_) => Value::Chan(spinor::Chan::new(0)),
+            Type::Struct(name) => {
+                let (info, types) = &self.0.structs[name];
+                Value::Struct(
+                    Arc::clone(info),
+                    types.iter().map(|t| self.zero(t)).collect(),
+                )
+            }
+        }
+    }
+
+    fn call(&self, name: &str, args: Vec<Value>, pos: Pos) -> Result<Value, RuntimeError> {
+        spinor::maybe_yield();
+        let Some(f) = self.0.functions.get(name) else {
+            return err(pos, format!("unknown function `{name}`"));
+        };
+        // Like Go's stack check in every function prologue, but we cannot
+        // grow the stack, so we stop with an error instead.
+        if spinor::stack_remaining().is_some_and(|left| left < self.0.stack_reserve) {
+            return err(pos, format!("stack overflow in a call to `{name}`"));
+        }
+        let scope: Scope = f.params.iter().map(|p| p.name.clone()).zip(args).collect();
+        let mut scopes = vec![scope];
+        match self.stmts(&f.body, &mut scopes)? {
+            Flow::Return(v) => Ok(v),
+            // The checker requires `return;`; a function with no return
+            // type returns this placeholder, which is never used.
+            Flow::Normal => Ok(Value::Bool(false)),
+        }
+    }
+
+    fn builtin(&self, call: &Call, scopes: &mut Vec<Scope>) -> Result<Option<Value>, RuntimeError> {
+        let pos = call.pos;
+        let value = match call.name.as_str() {
+            "print" => {
+                let args = self.args(&call.args, scopes)?;
+                let line = args
+                    .iter()
+                    .map(|v| v.to_string())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let mut out = self.0.out.lock().unwrap_or_else(|e| e.into_inner());
+                if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
+                    return err(pos, "cannot write output");
+                }
+                Value::Bool(false)
+            }
+            "sleep" => match self.expr(&call.args[0], scopes)? {
+                Value::Int(ms) if ms >= 0 => {
+                    spinor::sleep(Duration::from_millis(ms as u64));
+                    Value::Bool(false)
+                }
+                other => return err(pos, format!("sleep needs milliseconds >= 0, got {other:?}")),
+            },
+            "chan" => match self.expr(&call.args[0], scopes)? {
+                Value::Int(cap) if cap >= 0 => Value::Chan(spinor::Chan::new(cap as usize)),
+                other => return err(pos, format!("chan needs a size >= 0, got {other:?}")),
+            },
+            "close" => match self.expr(&call.args[0], scopes)? {
+                Value::Chan(c) => match c.close() {
+                    Ok(()) => Value::Bool(false),
+                    Err(e) => return err(pos, e.to_string()),
+                },
+                other => {
+                    return err(
+                        pos,
+                        format!("close needs a channel, got a {}", other.type_name()),
+                    );
+                }
+            },
+            "len" => match self.expr(&call.args[0], scopes)? {
+                Value::Str(s) => Value::Int(s.chars().count() as i64),
+                Value::Chan(c) => Value::Int(c.len() as i64),
+                other => {
+                    return err(
+                        pos,
+                        format!("len needs a string or channel, got a {}", other.type_name()),
+                    );
+                }
+            },
+            "recv" => {
+                let Value::Chan(c) = self.expr(&call.args[0], scopes)? else {
+                    return err(pos, "recv needs a channel");
+                };
+                let place = as_place(&call.args[1]).ok_or(RuntimeError {
+                    msg: "recv needs a variable".into(),
+                    pos,
+                })?;
+                match c.recv() {
+                    Some(v) => {
+                        self.assign(&place, v, scopes)?;
+                        Value::Bool(true)
+                    }
+                    // Closed and empty: the variable keeps its value.
+                    None => Value::Bool(false),
+                }
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(value))
+    }
+
+    fn stmts(&self, stmts: &[Stmt], scopes: &mut Vec<Scope>) -> Result<Flow, RuntimeError> {
+        for stmt in stmts {
+            if let Flow::Return(v) = self.stmt(stmt, scopes)? {
+                return Ok(Flow::Return(v));
+            }
+        }
+        Ok(Flow::Normal)
+    }
+
+    fn block(&self, stmts: &[Stmt], scopes: &mut Vec<Scope>) -> Result<Flow, RuntimeError> {
+        scopes.push(Scope::new());
+        let result = self.stmts(stmts, scopes);
+        scopes.pop();
+        result
+    }
+
+    fn assign(
+        &self,
+        place: &Place,
+        value: Value,
+        scopes: &mut [Scope],
+    ) -> Result<(), RuntimeError> {
+        let Some(mut slot) = scopes.iter_mut().rev().find_map(|s| s.get_mut(&place.name)) else {
+            return err(place.pos, format!("undeclared variable `{}`", place.name));
+        };
+        for field in &place.fields {
+            let ty = slot.type_name();
+            slot = match slot.field_mut(field) {
+                Some(inner) => inner,
+                None => return err(place.pos, format!("a {ty} has no field `{field}`")),
+            };
+        }
+        *slot = value;
+        Ok(())
+    }
+
+    fn stmt(&self, stmt: &Stmt, scopes: &mut Vec<Scope>) -> Result<Flow, RuntimeError> {
+        match stmt {
+            Stmt::Decl {
+                ty, name, value, ..
+            } => {
+                let value = match value {
+                    Some(e) => self.expr(e, scopes)?,
+                    None => self.zero(ty),
+                };
+                if let Some(scope) = scopes.last_mut() {
+                    scope.insert(name.clone(), value);
+                }
+            }
+            Stmt::Assign { target, value, .. } => {
+                let value = self.expr(value, scopes)?;
+                self.assign(target, value, scopes)?;
+            }
+            Stmt::If {
+                cond,
+                then,
+                otherwise,
+            } => {
+                if self.condition(cond, scopes)? {
+                    return self.block(then, scopes);
+                } else if let Some(otherwise) = otherwise {
+                    return self.block(otherwise, scopes);
+                }
+            }
+            Stmt::While { cond, body } => {
+                while self.condition(cond, scopes)? {
+                    if let Flow::Return(v) = self.block(body, scopes)? {
+                        return Ok(Flow::Return(v));
+                    }
+                    // A safe point: a busy loop cannot hold a worker forever.
+                    spinor::maybe_yield();
+                }
+            }
+            Stmt::Return { value, .. } => {
+                let value = match value {
+                    Some(e) => self.expr(e, scopes)?,
+                    None => Value::Bool(false),
+                };
+                return Ok(Flow::Return(value));
+            }
+            Stmt::Spin { call } => {
+                // Like Go's `go`, the arguments are evaluated (copied) by the parent.
+                let args = self.args(&call.args, scopes)?;
+                let (me, name, pos) = (self.clone(), call.name.clone(), call.pos);
+                if self.0.functions.contains_key(&name) {
+                    spinor::spin(move || me.spin_body(&name, args, pos));
+                } else {
+                    // A built-in: evaluate it in its own spin with the copied
+                    // arguments bound to temporary names.
+                    let tmp: Vec<Expr> = (0..args.len())
+                        .map(|i| Expr::Var {
+                            name: format!("arg{i}"),
+                            pos,
+                        })
+                        .collect();
+                    let scope: Scope = args
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, v)| (format!("arg{i}"), v))
+                        .collect();
+                    let call = Call {
+                        name,
+                        args: tmp,
+                        pos,
+                    };
+                    spinor::spin(move || {
+                        if let Err(e) = me.builtin(&call, &mut vec![scope]) {
+                            panic::resume_unwind(Box::new(e));
+                        }
+                    });
+                }
+            }
+            Stmt::Yield { .. } => spinor::yield_now(),
+            Stmt::Send { chan, value, pos } => {
+                let chan = self.expr(chan, scopes)?;
+                let value = self.expr(value, scopes)?;
+                match chan {
+                    Value::Chan(c) => {
+                        if c.send(value).is_err() {
+                            return err(*pos, "send on closed channel");
+                        }
+                    }
+                    other => return err(*pos, format!("cannot send to a {}", other.type_name())),
+                }
+            }
+            Stmt::Expr(expr) => {
+                self.expr(expr, scopes)?;
+            }
+            Stmt::Block(stmts) => return self.block(stmts, scopes),
+        }
+        Ok(Flow::Normal)
+    }
+
+    fn condition(&self, expr: &Expr, scopes: &mut Vec<Scope>) -> Result<bool, RuntimeError> {
+        match self.expr(expr, scopes)? {
+            Value::Bool(b) => Ok(b),
+            other => err(
+                expr.pos(),
+                format!("condition must be a bool, got a {}", other.type_name()),
+            ),
+        }
+    }
+
+    fn args(&self, args: &[Expr], scopes: &mut Vec<Scope>) -> Result<Vec<Value>, RuntimeError> {
+        args.iter().map(|a| self.expr(a, scopes)).collect()
+    }
+
+    fn expr(&self, expr: &Expr, scopes: &mut Vec<Scope>) -> Result<Value, RuntimeError> {
+        match expr {
+            Expr::Int(n, _) => Ok(Value::Int(*n)),
+            Expr::Str(s, _) => Ok(Value::Str(s.clone())),
+            Expr::Bool(b, _) => Ok(Value::Bool(*b)),
+            Expr::Var { name, pos } => match scopes.iter().rev().find_map(|s| s.get(name)) {
+                Some(v) => Ok(v.clone()),
+                None => err(*pos, format!("undeclared variable `{name}`")),
+            },
+            Expr::Call(call) => {
+                if let Some(v) = self.builtin(call, scopes)? {
+                    return Ok(v);
+                }
+                let args = self.args(&call.args, scopes)?;
+                self.call(&call.name, args, call.pos)
+            }
+            Expr::Field { expr, field, pos } => {
+                let base = self.expr(expr, scopes)?;
+                match base.field(field) {
+                    Some(v) => Ok(v.clone()),
+                    None => err(
+                        *pos,
+                        format!("a {} has no field `{field}`", base.type_name()),
+                    ),
+                }
+            }
+            Expr::StructLit { name, fields, pos } => {
+                let Some((info, types)) = self.0.structs.get(name) else {
+                    return err(*pos, format!("unknown struct `{name}`"));
+                };
+                let mut values: Vec<Value> = types.iter().map(|t| self.zero(t)).collect();
+                for (field, e) in fields {
+                    let value = self.expr(e, scopes)?;
+                    match info.fields.iter().position(|f| f == field) {
+                        Some(i) => values[i] = value,
+                        None => {
+                            return err(*pos, format!("struct `{name}` has no field `{field}`"));
+                        }
+                    }
+                }
+                Ok(Value::Struct(Arc::clone(info), values))
+            }
+            Expr::Unary { op, expr, pos } => match (op, self.expr(expr, scopes)?) {
+                (UnaryOp::Neg, Value::Int(n)) => match n.checked_neg() {
+                    Some(v) => Ok(Value::Int(v)),
+                    None => err(*pos, "integer overflow"),
+                },
+                (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
+                (_, v) => err(*pos, format!("cannot apply {op:?} to a {}", v.type_name())),
+            },
+            Expr::Recv { chan, elem, pos } => match self.expr(chan, scopes)? {
+                // A closed, empty channel gives the zero value, like Go.
+                Value::Chan(c) => Ok(c
+                    .recv()
+                    .unwrap_or_else(|| elem.as_ref().map_or(Value::Int(0), |t| self.zero(t)))),
+                other => err(*pos, format!("cannot receive from a {}", other.type_name())),
+            },
+            Expr::Binary {
+                op: BinaryOp::And,
+                left,
+                right,
+                ..
+            } => Ok(Value::Bool(
+                self.condition(left, scopes)? && self.condition(right, scopes)?,
+            )),
+            Expr::Binary {
+                op: BinaryOp::Or,
+                left,
+                right,
+                ..
+            } => Ok(Value::Bool(
+                self.condition(left, scopes)? || self.condition(right, scopes)?,
+            )),
+            Expr::Binary {
+                op,
+                left,
+                right,
+                pos,
+            } => {
+                let l = self.expr(left, scopes)?;
+                let r = self.expr(right, scopes)?;
+                binary(*op, l, r, *pos)
+            }
+        }
+    }
+}
+
+/// Binary operators other than `&&` and `||`. Pure.
+fn binary(op: BinaryOp, l: Value, r: Value, pos: Pos) -> Result<Value, RuntimeError> {
+    use BinaryOp::*;
+    let overflow = || RuntimeError {
+        msg: "integer overflow".into(),
+        pos,
+    };
+    match (op, &l, &r) {
+        (Eq, _, _) => Ok(Value::Bool(l.equals(&r))),
+        (Ne, _, _) => Ok(Value::Bool(!l.equals(&r))),
+        (Add, Value::Str(a), Value::Str(b)) => Ok(Value::Str(format!("{a}{b}").into())),
+        (Div | Rem, Value::Int(_), Value::Int(0)) => err(pos, "division by zero"),
+        (_, Value::Int(a), Value::Int(b)) => {
+            let (a, b) = (*a, *b);
+            let int = |v: Option<i64>| v.map(Value::Int).ok_or_else(overflow);
+            match op {
+                Add => int(a.checked_add(b)),
+                Sub => int(a.checked_sub(b)),
+                Mul => int(a.checked_mul(b)),
+                Div => int(a.checked_div(b)),
+                Rem => int(a.checked_rem(b)),
+                Lt => Ok(Value::Bool(a < b)),
+                Le => Ok(Value::Bool(a <= b)),
+                Gt => Ok(Value::Bool(a > b)),
+                Ge => Ok(Value::Bool(a >= b)),
+                Eq | Ne | And | Or => unreachable!("handled above"),
+            }
+        }
+        _ => err(
+            pos,
+            format!(
+                "cannot use `{op}` on a {} and a {}",
+                l.type_name(),
+                r.type_name()
+            ),
+        ),
+    }
+}
