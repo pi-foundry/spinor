@@ -13,7 +13,6 @@ use std::ptr;
 pub(crate) struct Stack {
     base: *mut libc::c_void,
     total: usize,
-    #[cfg_attr(not(test), allow(dead_code))]
     guard: usize,
 }
 
@@ -63,7 +62,6 @@ impl Stack {
     }
 
     /// Usable bytes, not counting the guard page.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn usable(&self) -> usize {
         self.total - self.guard
     }

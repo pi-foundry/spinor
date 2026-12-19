@@ -130,6 +130,8 @@ struct Spin {
     id: SpinId,
     /// Saved stack pointer while the spin is not running (Go's `g.sched`).
     sp: usize,
+    /// Lowest usable address of the stack (Go's `stack.lo`).
+    stack_lo: usize,
     stack: Option<Stack>,
     entry: Option<Box<dyn FnOnce()>>,
     state: State,
@@ -209,9 +211,11 @@ unsafe fn new_spin(rt: *mut Runtime, entry: Box<dyn FnOnce()>) -> io::Result<Spi
     let sp = unsafe { arch::init_stack(stack.top(), spin_entry, rt as usize) };
     let id = SpinId(r.next_id);
     r.next_id += 1;
+    let stack_lo = stack.top() - stack.usable();
     let spin = Spin {
         id,
         sp,
+        stack_lo,
         stack: Some(stack),
         entry: Some(entry),
         state: State::Runnable,
@@ -468,6 +472,22 @@ pub fn sleep(duration: Duration) {
     }
     unsafe { (*rt).timers.add(Instant::now() + duration, slot) };
     park();
+}
+
+/// Bytes left on the current spin's stack, or `None` outside a spin.
+///
+/// Rust cannot grow a spin's stack, so code that recurses deeply (like an
+/// interpreter) can check this and fail cleanly before it reaches the
+/// guard page. It plays the role of Go's `stackguard0` check.
+#[inline(never)]
+pub fn stack_remaining() -> Option<usize> {
+    let rt = runtime_ptr();
+    let slot = current_slot()?;
+    let marker = 0u8;
+    let here = std::hint::black_box(&marker) as *const u8 as usize;
+    let r = unsafe { &*rt };
+    let lo = r.slots[slot].as_ref()?.stack_lo;
+    Some(here.saturating_sub(lo))
 }
 
 /// The id of the running spin, or `None` outside a spin.

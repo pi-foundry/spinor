@@ -1,0 +1,18 @@
+// Three workers take turns. Each `yield` sends a spin to the back of the
+// queue. Like Go, the newest spin runs first.
+
+fn worker(name, n) {
+    let i = 0;
+    while (i < n) {
+        print(name, i);
+        yield;
+        i = i + 1;
+    }
+}
+
+fn main() {
+    spin worker("a", 3);
+    spin worker("b", 3);
+    spin worker("c", 3);
+    print("main is done; run() waits for the spins");
+}

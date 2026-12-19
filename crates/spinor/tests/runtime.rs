@@ -286,3 +286,23 @@ fn small_stacks_are_allowed() {
     })
     .unwrap();
 }
+
+#[test]
+fn stack_remaining_shrinks_as_the_stack_grows() {
+    assert_eq!(spinor::stack_remaining(), None);
+    spinor::run(|| {
+        let top = spinor::stack_remaining().unwrap();
+        assert!(top > 200 * 1024 && top <= 256 * 1024, "{top}");
+        fn deeper(n: u32) -> usize {
+            let pad = std::hint::black_box([0u8; 1024]);
+            if n == 0 {
+                spinor::stack_remaining().unwrap() + usize::from(pad[0])
+            } else {
+                deeper(n - 1)
+            }
+        }
+        let low = deeper(20);
+        assert!(top - low >= 20 * 1024, "{top} {low}");
+    })
+    .unwrap();
+}

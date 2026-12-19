@@ -1,0 +1,20 @@
+// Two spins that never yield on purpose. The interpreter calls
+// spinor::maybe_yield() at every loop step and call, so each spin is
+// paused after its 10 ms time slice and their output interleaves.
+// Go solves the same problem with sysmon and preemption signals.
+
+fn count(name, n) {
+    let i = 0;
+    while (i < n) {
+        if (i % 100000 == 0) {
+            print(name, i);
+        }
+        i = i + 1;
+    }
+    print(name, "done");
+}
+
+fn main() {
+    spin count("x", 500000);
+    spin count("y", 500000);
+}

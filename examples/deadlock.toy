@@ -1,0 +1,14 @@
+// Every spin waits for a value that nobody will send. spinor notices that
+// no spin can run and no timer is pending, and stops, like Go's
+// "all goroutines are asleep - deadlock!".
+
+fn wait(c) {
+    print("waiting...");
+    print(<-c);
+}
+
+fn main() {
+    let c = chan(0);
+    spin wait(c);
+    <-c;
+}

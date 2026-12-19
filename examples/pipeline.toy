@@ -1,0 +1,37 @@
+// A pipeline: numbers -> squares -> printer, joined by buffered channels.
+// `close` tells the next stage that no more values will come; a receive
+// on a closed, empty channel gives nil.
+
+fn numbers(n, out) {
+    let i = 1;
+    while (i <= n) {
+        out <- i;
+        i = i + 1;
+    }
+    close(out);
+}
+
+fn squares(in, out) {
+    let v = <-in;
+    while (v != nil) {
+        sleep(1);            // pretend this is slow work
+        out <- v * v;
+        v = <-in;
+    }
+    close(out);
+}
+
+fn main() {
+    let a = chan(2);
+    let b = chan(2);
+    spin numbers(5, a);
+    spin squares(a, b);
+    let total = 0;
+    let v = <-b;
+    while (v != nil) {
+        print("square", v);
+        total = total + v;
+        v = <-b;
+    }
+    print("total", total);
+}

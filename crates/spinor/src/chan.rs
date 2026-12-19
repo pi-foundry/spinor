@@ -296,6 +296,11 @@ impl<T> Chan<T> {
     pub fn is_closed(&self) -> bool {
         self.core.borrow().is_closed()
     }
+
+    /// Whether both handles refer to the same channel (Go's `==` on channels).
+    pub fn same_channel(&self, other: &Chan<T>) -> bool {
+        Rc::ptr_eq(&self.core, &other.core)
+    }
 }
 
 #[cfg(test)]

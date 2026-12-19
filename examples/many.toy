@@ -1,0 +1,24 @@
+// Ten thousand spins alive at the same time. Each one has its own stack,
+// but the OS only backs the pages a spin touches.
+
+fn square(n, out) {
+    yield;
+    out <- n * n;
+}
+
+fn main() {
+    let n = 10000;
+    let out = chan(0);
+    let i = 0;
+    while (i < n) {
+        spin square(i, out);
+        i = i + 1;
+    }
+    let total = 0;
+    i = 0;
+    while (i < n) {
+        total = total + <-out;
+        i = i + 1;
+    }
+    print("sum of squares below", n, "is", total);
+}

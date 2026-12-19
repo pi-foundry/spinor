@@ -1,0 +1,22 @@
+// Sleep sort: each number sleeps for its own value in milliseconds, then
+// reports. The timer heap wakes them in order. (A joke algorithm, but a
+// good test of sleeping spins.)
+
+fn report(n, out) {
+    sleep(n * 10);
+    out <- n;
+}
+
+fn main() {
+    let out = chan(0);
+    spin report(5, out);
+    spin report(2, out);
+    spin report(9, out);
+    spin report(1, out);
+    spin report(7, out);
+    let i = 0;
+    while (i < 5) {
+        print(<-out);
+        i = i + 1;
+    }
+}
