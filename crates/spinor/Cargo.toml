@@ -1,0 +1,10 @@
+[package]
+name = "spinor"
+description = "Go-style stackful spins (goroutines) on one thread, with channels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+libc = "0.2"
