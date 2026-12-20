@@ -140,7 +140,9 @@ fn collections() {
     );
     // Floats sort by value, also inside tuples (they cannot be dict keys).
     assert_eq!(
-        output("list float fs = [2.5, -1.0, 4.25, 0.0]; sort(fs); list (float, int) ts = [(1.5, 1), (0.5, 2)]; sort(ts); print(fs, min(fs), max(fs), ts);"),
+        output(
+            "list float fs = [2.5, -1.0, 4.25, 0.0]; sort(fs); list (float, int) ts = [(1.5, 1), (0.5, 2)]; sort(ts); print(fs, min(fs), max(fs), ts);"
+        ),
         "[-1.0, 0.0, 2.5, 4.25] -1.0 4.25 [(0.5, 2), (1.5, 1)]\n"
     );
     assert_eq!(
