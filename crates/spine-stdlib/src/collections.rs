@@ -54,9 +54,18 @@ fn error(msg: impl Into<String>) -> NativeError {
 }
 
 /// The order `sort`, `min` and `max` use: the one dict keys and set
-/// elements already follow.
+/// elements follow, plus floats (which cannot be keys), with NaN last.
 fn order(a: &Value, b: &Value) -> Ordering {
-    Key(a.clone()).cmp(&Key(b.clone()))
+    match (a, b) {
+        (Value::Float(x), Value::Float(y)) => x.total_cmp(y),
+        (Value::Tuple(x), Value::Tuple(y)) => x
+            .iter()
+            .zip(y)
+            .map(|(p, q)| order(p, q))
+            .find(|o| o.is_ne())
+            .unwrap_or_else(|| x.len().cmp(&y.len())),
+        _ => Key(a.clone()).cmp(&Key(b.clone())),
+    }
 }
 
 // In place. Each stores the list back, also when it fails.
