@@ -33,6 +33,7 @@ Once released: `spinor = "0.1"`.
 Platform: **x86-64 only** (Linux, macOS). Other CPUs fail to compile with a
 clear message. Rust 1.88 or newer.
 
+<!-- ANCHOR: api -->
 ## The whole API
 
 | Item | Purpose |
@@ -52,6 +53,9 @@ There is no `select`, no `try_send`/`try_recv`, no join handle, no mutex
 or wait group. Build those on `Chan` (a wait group is a channel that each
 spin sends one value on, received N times).
 
+<!-- ANCHOR_END: api -->
+
+<!-- ANCHOR: embedding -->
 ## Embedding recipe
 
 This is how a host language maps its constructs. Spine does exactly this
@@ -165,6 +169,8 @@ into a closure for `spinor::spin`. There is no C ABI yet; add
 `extern "C"` wrappers in your host crate if your compiler emits C or LLVM
 IR. Insert the safe-point and stack checks from steps 5 and 6 in function
 prologues and loop back-edges, as Go's compiler does.
+
+<!-- ANCHOR_END: embedding -->
 
 ## Changing spinor itself
 

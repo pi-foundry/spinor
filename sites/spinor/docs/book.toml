@@ -1,0 +1,15 @@
+[book]
+title = "spinor"
+description = "Go-style goroutines for Rust"
+authors = ["Antonio Ognio"]
+language = "en"
+src = "src"
+
+[output.html]
+# The path the book is served under; sites/build.sh sets it from the
+# site's base path.
+site-url = "/spinor/docs/"
+git-repository-url = "https://github.com/pi-foundry/spinor"
+default-theme = "navy"
+preferred-dark-theme = "navy"
+additional-css = ["theme/logo.css"]

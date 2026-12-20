@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spine: a small C-like language with goroutines</title>
+  <meta name="description" content="Spine looks like classic C, writes functions the Go way, and starts concurrent tasks with spin. It runs on the spinor runtime.">
+  <link rel="stylesheet" href="{{base}}style.css">
+</head>
+<body>
+  <header class="hero">
+    <picture>
+      <source type="image/webp" srcset="{{base}}assets/spine-light.webp">
+      <img class="logo" src="{{base}}assets/spine-light.png" alt="Spine" width="480">
+    </picture>
+    <p class="tagline">A small C-like language with goroutines.</p>
+    <nav>
+      <a href="{{base}}docs/">Docs</a>
+      <a href="https://github.com/pi-foundry/spinor">GitHub</a>
+      <a href="https://crates.io/crates/spine-lang">crates.io</a>
+      <a href="{{spinor}}">spinor</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro">
+      <p>Spine looks like classic C: semicolons, braces, typed declarations
+      and no pointers. Functions are written the Go way, and
+      <code>spin</code> starts one as a concurrent task. Spins talk over
+      channels, on the <a href="{{spinor}}">spinor</a> runtime, one worker
+      thread per CPU.</p>
+      <pre class="install"><code>cargo install spine-lang-cli
+spine program.spn</code></pre>
+    </section>
+
+    <section>
+      <h2>Spins and channels</h2>
+<pre><code>struct Point {
+    int x;
+    int y;
+}
+
+func walk(start Point, steps int, out chan Point) {
+    Point p = start;
+    for (int i = 0; i &lt; steps; i = i + 1) {
+        p.x = p.x + 1;
+        out &lt;- p;                  // sends a copy
+    }
+    close(out);
+    return;
+}
+
+func main() {
+    chan Point out = chan(0);
+    spin walk(Point{x: 0, y: 7}, 3, out);
+    Point p;
+    while (recv(out, p)) {         // false once the channel is closed
+        print(p);
+    }
+    return;
+}</code></pre>
+    </section>
+
+    <section class="cards">
+      <div>
+        <h3>Early C, kept small</h3>
+        <p><code>int</code>, <code>float</code>, <code>char</code>, structs,
+        tuples, C's <code>for</code>, casts and bitwise operators.</p>
+      </div>
+      <div>
+        <h3>Collections</h3>
+        <p><code>list int</code>, <code>dict string int</code> and
+        <code>set string</code>, with <code>for (int x in xs)</code>.</p>
+      </div>
+      <div>
+        <h3>Errors</h3>
+        <p>Early C++ style exceptions, and <code>nil</code> only in
+        optional types such as <code>int?</code>.</p>
+      </div>
+      <div>
+        <h3>Values only</h3>
+        <p>Everything is copied; only channels are shared. Spins never
+        share data they could both change.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>MIT License - Copyright (c) 2026 Antonio Ognio</p>
+    <p>Made with ❤ from 🇵🇪. El Perú es clave 🔑.</p>
+  </footer>
+</body>
+</html>

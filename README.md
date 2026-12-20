@@ -206,6 +206,14 @@ numbers as a rough guide, not a precise benchmark.
 - Inside a spin, do not hold a mutex guard or a thread-local value across a
   call that can switch: the spin may continue on another thread.
 
+## Websites and docs
+
+The websites and the two mdBook docs books live in [`sites/`](sites/), and
+a GitHub Actions workflow publishes them to
+[pi-foundry.github.io/spinor](https://pi-foundry.github.io/spinor/) and
+[pi-foundry.github.io/spine](https://pi-foundry.github.io/spine/). See
+[`sites/README.md`](sites/README.md) to build them locally.
+
 ## Agent skills
 
 The repository ships two [Agent Skills](https://agentskills.io) in

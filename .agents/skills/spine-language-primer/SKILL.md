@@ -15,7 +15,7 @@ Go-style functions and Go-style concurrency. A program is one `.spn` file.
 goroutine). Spins talk over channels.
 
 It is deliberately small. If a feature is not on this page, Spine does not
-have it. Do not invent arrays, lists, maps, `switch`, `++`, `select`, pointers,
+have it. Do not invent fixed C arrays, `switch`, `++`, `select`, pointers,
 imports, generics, methods or closures.
 
 ## Run a program
@@ -63,6 +63,7 @@ func main() {
 
 Output: `sum of squares: 385`.
 
+<!-- ANCHOR: language -->
 ## The language
 
 **Program.** Top level holds only `struct` and `func` definitions, in any
@@ -312,6 +313,8 @@ does not fit (`(int) 1e30`, `(char) -1`),
 `send on closed channel`, a second `close`, `sleep` or `chan` with a
 negative number, and `stack overflow in a call to `f`` (each spin has an
 8 MiB stack; deep recursion stops cleanly before it runs out).
+
+<!-- ANCHOR_END: language -->
 
 ## Checklist before you hand over a program
 

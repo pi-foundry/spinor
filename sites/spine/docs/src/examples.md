@@ -1,0 +1,25 @@
+# Examples
+
+Every program in the repository's
+[`examples/`](https://github.com/pi-foundry/spinor/tree/wip/examples)
+folder runs in the test suite, and its whole output is compared with a
+saved copy next to it.
+
+| Program | Shows |
+| --- | --- |
+| `pingpong.spn` | Two spins pass a counter back and forth over unbuffered channels. |
+| `interleave.spn` | Spins taking turns with `yield`. |
+| `busy.spn` | Time slices: spins that never yield still share a worker. |
+| `sleepsort.spn` | Sleeping spins woken in order by the timer heap. |
+| `many.spn` | Ten thousand spins alive at the same time. |
+| `deadlock.spn` | Every spin waits: the run stops with a deadlock error. |
+| `structs.spn` | Structs copied over a channel. |
+| `pipeline.spn` | A pipeline of spins, closed from the front. |
+| `parallel.spn` | CPU-bound spins on all workers. |
+| `loops.spn` | C's `for`, `break` and `continue`. |
+| `numbers.spn` | `float`, `char`, casts and bitwise operators. |
+| `tuples.spn` | Tuples and functions with several results. |
+| `exceptions.spn` | `try`, `catch` by type, `catch (...)` and `throw;`. |
+| `nil.spn` | Optional types, `nil` and a linked list. |
+| `collections.spn` | Lists, dicts, sets and `for (... in ...)`. |
+| `math.spn` | The math functions of the standard library. |

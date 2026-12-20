@@ -1,0 +1,105 @@
+# Build the spinor and Spine websites and their docs books, combine them
+# into one tree, and publish it through the organization site repository
+# pi-foundry/pi-foundry.github.io, which serves it at
+#   https://pi-foundry.github.io/spinor/  (and /spinor/docs/)
+#   https://pi-foundry.github.io/spine/   (and /spine/docs/)
+#
+# A Pages site of this repository could only serve /spinor/, so the
+# combined tree goes to the organization site instead. Keep GitHub Pages
+# turned off in this repository: a project site here would take over
+# /spinor/. The setup steps are in sites/README.md.
+
+name: Websites
+
+on:
+  push:
+    branches: [wip]
+    paths:
+      - "sites/**"
+      - "assets/logos/**"
+      - "docs/**"
+      - "examples/**"
+      - ".agents/skills/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: websites
+  cancel-in-progress: false
+
+env:
+  # Keep in step with .tool-versions.
+  MDBOOK_VERSION: "0.5.4"
+  SITE_REPO: pi-foundry/pi-foundry.github.io
+  SITE_BRANCH: main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install mdBook
+        uses: taiki-e/install-action@v2
+        with:
+          tool: mdbook@${{ env.MDBOOK_VERSION }}
+
+      - name: Build both sites
+        run: sh sites/build.sh _site
+
+      - name: Keep the built tree
+        uses: actions/upload-artifact@v4
+        with:
+          name: websites
+          path: _site
+          include-hidden-files: true
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the deploy key
+        env:
+          DEPLOY_KEY: ${{ secrets.PAGES_DEPLOY_KEY }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error title=Missing PAGES_DEPLOY_KEY::Publishing needs the secret PAGES_DEPLOY_KEY: the private half of a deploy key with write access on $SITE_REPO. See sites/README.md, 'Publishing setup'."
+            exit 1
+          fi
+
+      - name: Get the built tree
+        uses: actions/download-artifact@v4
+        with:
+          name: websites
+          path: _site
+
+      - name: Check out the organization site
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.SITE_REPO }}
+          ref: ${{ env.SITE_BRANCH }}
+          ssh-key: ${{ secrets.PAGES_DEPLOY_KEY }}
+          path: org-site
+
+      - name: Replace /spinor/ and /spine/, keep the rest
+        run: |
+          rm -rf org-site/spinor org-site/spine
+          cp -R _site/spinor _site/spine org-site/
+          touch org-site/.nojekyll
+
+      - name: Commit and push
+        working-directory: org-site
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The sites did not change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish spinor and Spine sites from ${GITHUB_REPOSITORY}@${GITHUB_SHA::7}"
+          git push origin "HEAD:$SITE_BRANCH"

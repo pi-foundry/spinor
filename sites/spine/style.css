@@ -1,0 +1,91 @@
+/* Spine: a light page, like a printed C manual, with a warm accent. */
+:root {
+  --paper: #fbf8f2;
+  --ink: #1b1a17;
+  --muted: #5d574c;
+  --accent: #c2410c;
+  --rule: #e4dccb;
+  --code: #f3eee3;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 18px/1.65 Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+}
+
+a { color: var(--accent); }
+
+.hero {
+  text-align: center;
+  padding: 3.5rem 1.5rem 2rem;
+  border-bottom: 3px double var(--rule);
+}
+
+.logo { max-width: 100%; height: auto; }
+
+.tagline {
+  font-style: italic;
+  font-size: 1.35rem;
+  color: var(--muted);
+  margin: 1rem 0 1.4rem;
+}
+
+nav a {
+  margin: 0 0.7rem;
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  font-size: 1.1rem;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+nav a:hover { border-bottom-color: var(--accent); }
+
+main {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1rem 1.5rem 3rem;
+}
+
+h2, h3 { font-weight: normal; }
+
+h2 {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 0.2rem;
+}
+
+h3 { color: var(--accent); margin-bottom: 0.3rem; }
+
+pre {
+  background: var(--code);
+  border-left: 4px solid var(--accent);
+  padding: 1rem 1.2rem;
+  overflow-x: auto;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+code { font-family: "Courier Prime", "Courier New", ui-monospace, monospace; }
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 0 2rem;
+  margin-top: 1.5rem;
+}
+
+.cards p { margin-top: 0; color: var(--muted); font-size: 0.95rem; }
+
+footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.9rem;
+  padding: 2rem 1rem 3rem;
+  border-top: 3px double var(--rule);
+}
+
+footer p { margin: 0.2rem; }

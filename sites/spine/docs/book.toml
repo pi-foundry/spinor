@@ -1,0 +1,15 @@
+[book]
+title = "Spine"
+description = "A small C-like language with goroutines"
+authors = ["Antonio Ognio"]
+language = "en"
+src = "src"
+
+[output.html]
+# The path the book is served under; sites/build.sh sets it from the
+# site's base path.
+site-url = "/spine/docs/"
+git-repository-url = "https://github.com/pi-foundry/spinor"
+default-theme = "rust"
+preferred-dark-theme = "coal"
+additional-css = ["theme/logo.css"]
