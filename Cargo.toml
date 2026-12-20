@@ -7,6 +7,9 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 publish = false
+license = "MIT"
+repository = "https://github.com/pi-foundry/spinor"
+authors = ["Antonio Ognio"]
 
 [profile.release]
 debug = 1

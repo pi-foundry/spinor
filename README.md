@@ -1,12 +1,60 @@
-# spinor and Spine
+<!-- Logo goes here. -->
 
-**spinor** is a Rust library for Go-style goroutines, called **spins**,
-running on a pool of worker threads. It was built by studying Go's own
-runtime (`src/runtime/proc.go`, `asm_amd64.s`, `stack.go`, `chan.go`).
+# spinor
 
-**Spine** is a small C-like language that runs on spinor. It is one client
-of spinor: spinor knows nothing about Spine, so any interpreter or compiler
-written in Rust can host spins the same way.
+**Go-style goroutines for Rust.** spinor runs many small tasks, called
+**spins**, on a pool of worker threads. Each spin has its own stack. Spins
+talk to each other over channels, the way goroutines do in Go.
+
+spinor was built by reading Go's own runtime, in
+[`src/runtime`](https://github.com/golang/go/tree/master/src/runtime),
+and copying its ideas into Rust: the G, M and P model, local run queues,
+work stealing, parking, and channels.
+
+This repository holds two crates:
+
+- **spinor** — the runtime library.
+- **Spine** — a small C-like language that runs on spinor. It shows how a
+  language can host spins.
+
+## Why "syntax-agnostic"
+
+spinor knows nothing about Spine, or about any other language. Its public
+API is plain Rust: closures, channels of any value type, and a few
+scheduling calls. Spine is one client of that API. An interpreter or a
+compiler for another language can host spins in exactly the same way.
+
+```rust
+use std::time::Duration;
+
+spinor::run(|| {
+    let ch = spinor::Chan::new(0);         // unbuffered channel
+    let tx = ch.clone();
+    spinor::spin(move || {                  // like Go's `go`
+        spinor::sleep(Duration::from_millis(5));
+        tx.send("hello").unwrap();
+    });
+    assert_eq!(ch.recv(), Some("hello"));
+})
+.expect("no deadlock");
+```
+
+| Call | What it does |
+| --- | --- |
+| `run(f)`, `run_with(config, f)` | Start `f` as the first spin. Return when every spin has finished, or report a deadlock. |
+| `spin(f)` | Start a new spin. |
+| `yield_now()`, `sleep(d)` | Give other spins a turn; sleep without blocking the thread. |
+| `maybe_yield()` | Yield only when the current spin has used its time slice (10 ms). |
+| `Chan<T>`: `send`, `recv`, `close` | Buffered or unbuffered channels. |
+| `stack_remaining()`, `current()`, `live_spins()`, `workers()` | Facts a host language may need. |
+| `Config` | `workers(n)` (like Go's `GOMAXPROCS`), `stack_size`, `time_slice`, `max_free_stacks`. |
+
+## Spine, the demo language
+
+Spine looks like classic C: semicolons, braces, typed declarations, `if`
+and `while`, and no pointers. Functions are written the Go way, with the
+result type after the parameters, and every function must end in
+`return`. `spin` starts a function as a spin.
 
 ```c
 struct Point {
@@ -14,112 +62,110 @@ struct Point {
     int y;
 }
 
-func producer(c chan Point) {
-    c <- Point{x: 1, y: 2};
-    close(c);
+func walk(start Point, steps int, out chan Point) {
+    Point p = start;
+    int i = 0;
+    while (i < steps) {
+        p.x = p.x + 1;
+        out <- p;                  // sends a copy
+        i = i + 1;
+    }
+    close(out);
     return;
 }
 
 func main() {
-    chan Point c = chan(0);     // unbuffered
-    spin producer(c);           // like Go's `go producer(c)`
+    chan Point out = chan(0);
+    spin walk(Point{x: 0, y: 7}, 3, out);
     Point p;
-    while (recv(c, p)) {        // false once c is closed and empty
+    while (recv(out, p)) {         // false once the channel is closed
         print(p);
     }
     return;
 }
 ```
 
-## Layout
+The rules in short:
 
-| Path | What it is |
-| --- | --- |
-| `crates/spinor` | The runtime library: spins, worker threads, sleep, channels |
-| `crates/spine` | The Spine language: lexer, parser, type checker, interpreter, `spine` command |
-| `examples/` | Spine programs (`.spn`) |
-| `docs/DESIGN.md` | Design notes and the main decisions |
+- **Types:** `int`, `bool`, `string`, `chan T`, and structs.
+- **Values everywhere:** assigning, passing, `spin` arguments and channel
+  sends all make copies. Only channels are shared. So spins on different
+  threads never share data they could both change.
+- **Names:** keywords are lowercase. Only struct names start with a
+  capital letter.
+- **Concurrency:** `spin f(args);`, `yield;`, `c <- v;`, `<-c`,
+  `recv(c, v)`, `close(c)`, `sleep(ms)`.
+- **One file, one program.** No modules.
+- A type checker finds mistakes before the program runs. If every spin is
+  blocked, the program stops with a deadlock error, like Go.
 
-## Try it
+More examples are in [`examples/`](examples/).
+
+## Build and run
+
+The Rust version is pinned in `.tool-versions`. With
+[asdf](https://asdf-vm.com):
 
 ```sh
+asdf install
 cargo test
 cargo run -p spine -- examples/pingpong.spn
-cargo run -p spine -- examples/pipeline.spn
 cargo run -p spine -- examples/structs.spn
-cargo run -p spine -- --workers 1 examples/interleave.spn   # fixed order
-cargo run --release -p spine -- --workers 1 examples/parallel.spn
+cargo run -p spine -- --workers 1 examples/interleave.spn   # one thread, fixed order
 cargo run --release -p spine -- examples/parallel.spn       # one worker per CPU
-cargo run -p spine -- examples/deadlock.spn                  # exits with code 3
-cargo run --release -p spinor --example parallel             # spinor benchmark
+cargo run --release -p spinor --example parallel            # runtime benchmark
 ```
 
-The Rust toolchain version is pinned in `.tool-versions` (asdf).
+## How it works
 
-## Spine in one page
+- **Spins and stacks.** Each spin gets its own stack: a memory region
+  reserved with `mmap`, with a guard page below it. The operating system
+  only uses real memory for the pages a spin touches.
+- **Switching.** About ten lines of assembly save six registers, swap the
+  stack pointer, and jump. This mirrors Go's `mcall` and `gogo`.
+- **Worker threads.** One thread per CPU by default. Each has its own run
+  queue and a `runnext` slot. There is also a global queue. An idle worker
+  steals half of a busy worker's queue, as in Go.
+- **Parking.** A spin that waits on a channel or a timer leaves its thread
+  free. A short handshake makes sure no spin can ever run on two threads at
+  once.
+- **Deadlocks.** When every worker is idle, nothing is queued and no timer
+  is set, `run` reports a deadlock.
 
-- **Types:** `int` (64-bit), `bool`, `string`, `chan T`, and structs.
-  No pointers. Everything is a value and can be changed; assigning,
-  passing, `spin` arguments and channel sends make copies. Only channels
-  are shared.
-- **Declarations, C style:** `int i = 0;`, `Point p;` (zero value),
-  `chan int c = chan(4);`. Channels have no zero value.
-- **Functions, Go style:** `func add(a int, b int) int { return a + b; }`.
-  Every path must end in `return` (`return;` when there is no result type).
-- **Structs:** `struct Point { int x; int y; }`, `Point{x: 1}`, `p.x = 2;`.
-- **Names:** keywords are lowercase. Only struct names start with a
-  capital letter; functions, variables and fields start lowercase.
-- **Control:** `if` / `else`, `while`, blocks. No modules: one file per program.
-- **Concurrency:** `spin f(args);`, `yield;`, `c <- v;`, `<-c` (the zero
-  value once closed), `recv(c, v)`, `close(c)`, `sleep(ms)`.
-- **Built-ins:** `print(...)`, `len(string or chan)`, plus the above.
-- The program ends when `main` and every spin have finished, or reports
-  a deadlock when all spins are blocked.
+[`docs/DESIGN.md`](docs/DESIGN.md) maps each part to the Go function it
+comes from.
 
-## spinor in Rust
+## Measured results
 
-```rust
-use std::time::Duration;
+On a 4-CPU x86-64 Linux machine, release build:
 
-let config = spinor::Config::default(); // .workers(n), .stack_size(bytes), ...
-spinor::run_with(config, || {
-    let ch = spinor::Chan::new(0);
-    let tx = ch.clone();
-    spinor::spin(move || {
-        spinor::sleep(Duration::from_millis(5));
-        tx.send("hello").unwrap();
-    });
-    assert_eq!(ch.recv(), Some("hello"));
-})?;
-```
+| Test | 1 worker | 4 workers |
+| --- | --- | --- |
+| 8 CPU-bound spins (`spinor` example) | 65.6 ms | 17.0 ms (3.9x faster) |
+| `parallel.spn`, 8 spins of Spine arithmetic | 0.470 s | 0.132 s (3.6x faster) |
+| 20,000 tiny spins sending to one receiver | 144 ms | 201 ms (slower) |
+| `many.spn`, 10,000 spins alive at once | 0.14 s, 48 MiB | 0.25 s, 48 MiB |
 
-API: `run`, `run_with(Config)`, `spin`, `yield_now`, `sleep`,
-`maybe_yield`, `stack_remaining`, `current`, `live_spins`, `workers`, and
-`Chan<T>` with `send`, `recv`, `close`. Spins need `Send` closures because
-they move between threads.
+Spread-out work gets faster with more workers. Work that funnels into a
+single spin does not: the threads mostly hand it back and forth.
 
-## What this version does, and does not do
+## Limits
 
-- M:N scheduling like Go: one worker thread per CPU by default, each with
-  its own run queue and `runnext` slot, a global queue, and work stealing.
-  `Config::workers(1)` gives a fixed, repeatable order.
-- Real stackful spins: a hand-written x86-64 switch saves six registers and
-  swaps the stack pointer. Other CPUs are not supported yet (ARM64 is next).
-- Fixed-size stacks (`mmap` + a guard page), lazily backed by the OS. They
-  never grow or move: Rust has no stack maps, so Go's copying is impossible.
-- Cooperative scheduling: spins stop at `yield_now`, `sleep`, channel
-  operations, and `maybe_yield` once their 10 ms slice is used up.
-- Channels without `select`, buffered and unbuffered, with `close`.
+- **x86-64 only** for now (Linux and macOS). ARM64 is the next step.
+- **Fixed-size stacks.** Go grows stacks by copying them. Rust cannot do
+  that, because it has no record of where pointers into a stack live. Each
+  spin gets a fixed reservation (256 KiB by default, 8 MiB in Spine), and
+  `stack_remaining()` lets a host stop deep recursion cleanly.
+- **No forced preemption.** A spin that loops without calling spinor keeps
+  its thread. Spine avoids this by calling `maybe_yield()` in every loop.
+- **No `select`** across several channels yet.
+- About 32,000 spins can be alive at once on a default Linux setup, because
+  each stack uses two memory mappings.
+- Inside a spin, do not hold a mutex guard or a thread-local value across a
+  call that can switch: the spin may continue on another thread.
 
-Known limits:
+## License
 
-- Each stack is two memory mappings. Linux allows 65,530 mappings per
-  process by default (`vm.max_map_count`), so about 32,000 spins can be
-  alive at once.
-- After a deadlock or a panic, values living on the stacks of blocked spins
-  are leaked, not dropped.
-- Inside a spin, do not hold a `std::sync::Mutex` guard or a thread-local
-  reference across `yield_now`, `sleep`, a channel operation or
-  `maybe_yield`: the spin may continue on another thread.
-- A spin in a tight loop that never calls spinor keeps its worker busy.
-- The MXCSR and x87 control registers are not saved across switches.
+MIT License - Copyright (c) 2026 Antonio Ognio
+
+Made with ❤ from 🇵🇪. El Perú es clave 🔑.

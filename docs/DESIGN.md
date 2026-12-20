@@ -1,8 +1,7 @@
 # Design notes
 
-The full study of Go's runtime and the reasoning behind these choices is in
-the Claude Doc "How Go runs goroutines, and the spinor design". This file
-keeps the decisions next to the code.
+This file keeps the main design decisions next to the code, and maps each
+part of spinor to the part of Go's runtime it comes from.
 
 ## The boundary
 
