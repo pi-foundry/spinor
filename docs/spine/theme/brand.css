@@ -1,0 +1,46 @@
+/* Brand colors: Antonio's gradient for this project. Change them here. */
+:root {
+  --grad-start: #14c1da;
+  --grad-end: #fbdd5b;
+}
+
+/* Light themes: the menu bar is the gradient, with dark text. */
+html.light .menu-bar,
+html.rust .menu-bar {
+  background: linear-gradient(90deg, var(--grad-start), var(--grad-end));
+}
+
+html.light .menu-bar .icon-button,
+html.light .menu-title,
+html.rust .menu-bar .icon-button,
+html.rust .menu-title {
+  color: #1a1a1a;
+}
+
+html.light { --links: #006d7d; }
+
+/* Dark themes: a thin gradient line under the menu bar. */
+html.coal .menu-bar,
+html.navy .menu-bar,
+html.ayu .menu-bar {
+  border-bottom: 4px solid transparent;
+  border-image: linear-gradient(90deg, var(--grad-start), var(--grad-end)) 1;
+}
+
+/* The logo: a black copy for light themes and a white one for dark. */
+.logo {
+  text-align: center;
+  margin: 1.5rem 0 2rem;
+}
+
+.logo img { max-width: 100%; height: auto; }
+
+.logo .on-dark { display: none; }
+
+html.coal .logo .on-light,
+html.navy .logo .on-light,
+html.ayu .logo .on-light { display: none; }
+
+html.coal .logo .on-dark,
+html.navy .logo .on-dark,
+html.ayu .logo .on-dark { display: inline; }

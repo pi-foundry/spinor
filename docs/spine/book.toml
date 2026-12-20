@@ -10,6 +10,6 @@ src = "src"
 # (pi-foundry/pi-foundry.github.io) sets it again when it builds the book.
 site-url = "/spine/docs/"
 git-repository-url = "https://github.com/pi-foundry/spinor"
-default-theme = "rust"
+default-theme = "light"
 preferred-dark-theme = "coal"
-additional-css = ["theme/logo.css"]
+additional-css = ["theme/brand.css"]
