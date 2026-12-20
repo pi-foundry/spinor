@@ -164,6 +164,15 @@ single spin does not: the threads mostly hand it back and forth.
 - Inside a spin, do not hold a mutex guard or a thread-local value across a
   call that can switch: the spin may continue on another thread.
 
+## Agent skills
+
+The repository ships two [Agent Skills](https://agentskills.io) in
+`.agents/skills/`, the project folder that Codex, Cursor and other agents
+read:
+
+- [`spinor-integration-guide`](.agents/skills/spinor-integration-guide/SKILL.md):
+  how spinor works inside, and how to embed it in your own language.
+
 ## License
 
 MIT License - Copyright (c) 2026 Antonio Ognio

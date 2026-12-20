@@ -1,9 +1,11 @@
-//! spinor: Go-style goroutines ("spins") for Rust, on one thread.
+//! spinor: Go-style goroutines ("spins") for Rust, on a pool of worker
+//! threads.
 //!
 //! Each spin has its own stack. Switching between spins is a few lines of
 //! assembly that save six registers and swap the stack pointer, modelled on
-//! Go's `mcall` and `gogo`. The scheduler loop runs on the thread's own
-//! stack, like Go's `g0`, with a run queue and a `runnext` slot.
+//! Go's `mcall` and `gogo`. Each worker thread runs a scheduler loop on its
+//! own stack, like Go's `g0`, with a local run queue, a `runnext` slot and
+//! work stealing, like Go's Ms and Ps.
 //!
 //! ```
 //! use std::time::Duration;
@@ -20,9 +22,11 @@
 //! .unwrap();
 //! ```
 //!
-//! Scope of this version: one thread, cooperative scheduling (spins stop at
-//! [`yield_now`], [`sleep`], channel operations and [`maybe_yield`]),
+//! Scope of this version: x86-64 only, cooperative scheduling (spins stop
+//! at [`yield_now`], [`sleep`], channel operations and [`maybe_yield`]),
 //! fixed-size stacks with a guard page, and channels without `select`.
+//! [`Config::workers`] sets the number of threads; `workers(1)` gives a
+//! fixed, repeatable order.
 
 mod arch;
 mod chan;
