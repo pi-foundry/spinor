@@ -1,0 +1,120 @@
+// TCP and HTTP on this machine: servers and their clients in one program.
+// A network call waits on a helper thread outside the runtime, so the
+// other spins keep running meanwhile, and the runtime knows not to call
+// the wait a deadlock.
+
+// Listening throws an Error when the port is taken, so try a few ports.
+func tcp_listen_near(port int) (int, chan Socket) {
+    int last = port + 50;
+    while (port < last) {
+        try {
+            return (port, tcp_listen($"127.0.0.1:{port}"));
+        } catch (Error e) {
+            port = port + 1;
+        }
+    }
+    throw Error{area: "net", msg: "no free port"};
+}
+
+func http_listen_near(port int) (int, chan HttpRequest) {
+    int last = port + 50;
+    while (port < last) {
+        try {
+            return (port, http_listen($"127.0.0.1:{port}"));
+        } catch (Error e) {
+            port = port + 1;
+        }
+    }
+    throw Error{area: "http", msg: "no free port"};
+}
+
+// An echo server: each connection gets a spin that sends every line back,
+// in capitals.
+func echo(s Socket) {
+    string? line = sock_readline(s);    // nil once the client closes
+    while (line != nil) {
+        sock_write(s, toupper((string) line));
+        line = sock_readline(s);
+    }
+    sock_close(s);
+    return;
+}
+
+// A loop over a channel receives until the channel is closed.
+func echo_server(conns chan Socket) {
+    for (Socket s in conns) {
+        spin echo(s);
+    }
+    return;
+}
+
+// An HTTP server: requests come on a channel, and each one is answered on
+// its own `reply` channel.
+func web_server(requests chan HttpRequest, served chan int) {
+    int count = 0;
+    for (HttpRequest req in requests) {
+        count = count + 1;
+        dict string string h = {"X-Served-By": "spine"};
+        if (req.path == "/hello") {
+            req.reply <- HttpResponse{status: 200, headers: h, body: "Hello from Spine!\n"};
+        } else if (req.method == "POST") {
+            string who = urldecode(substr(req.body, 5, strlen(req.body) - 5));
+            req.reply <- HttpResponse{status: 201, headers: h, body: $"Welcome, {who}.\n"};
+        } else {
+            req.reply <- HttpResponse{status: 404, headers: h, body: $"No page at {req.path}\n"};
+        }
+        if (count == 3) {
+            close(requests);
+        }
+    }
+    served <- count;
+    return;
+}
+
+func main() {
+    // TCP.
+    (int, chan Socket) tcp = tcp_listen_near(47800);
+    int port = tcp.0;
+    chan Socket conns = tcp.1;
+    spin echo_server(conns);
+
+    Socket c = tcp_connect("127.0.0.1", port);
+    sock_write(c, "hello, spins\n");
+    sock_write(c, "goodbye\n");
+    printf("%s", (string) sock_readline(c));
+    printf("%s", (string) sock_readline(c));
+    sock_close(c);
+    close(conns);             // closing the channel stops the listener
+
+    // HTTP.
+    (int, chan HttpRequest) web = http_listen_near(47850);
+    port = web.0;
+    chan HttpRequest requests = web.1;
+    chan int served = chan(1);
+    spin web_server(requests, served);
+
+    string base = $"http://127.0.0.1:{port}";
+    HttpResponse r = http_get(base + "/hello");
+    printf("GET /hello -> %d %s", r.status, r.body);
+    print("served by", r.headers["x-served-by"], "as", r.headers["content-type"]);
+
+    r = http_post(base + "/people", "application/x-www-form-urlencoded",
+                  "name=" + urlencode("José María"));
+    printf("POST /people -> %d %s", r.status, r.body);
+
+    r = http_get(base + "/missing?x=1");
+    printf("GET /missing -> %d %s", r.status, r.body);
+    print("the server answered", <-served, "requests");
+
+    // URL encoding, as PHP does it.
+    string q = urlencode("a b&c=d/é");
+    print(q, "->", urldecode(q));
+
+    // No TLS here: https fails with an Error.
+    try {
+        http_get("https://example.com/");
+    } catch (Error e) {
+        print(e.area, "error:", e.msg);
+    }
+    return;
+}

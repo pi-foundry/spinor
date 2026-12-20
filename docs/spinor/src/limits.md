@@ -30,6 +30,9 @@ machine, so read the numbers as a rough guide.
 - **No forced preemption.** A spin that loops without calling spinor keeps
   its thread. Hosts call `maybe_yield()` in every loop.
 - **No `select`** across several channels yet.
+- **No netpoller.** `run_outside` starts one OS thread per blocking call.
+  That is simple and fine for toy servers, but thousands of slow clients
+  mean thousands of threads; Go multiplexes them with epoll instead.
 - About 32,000 spins can be alive at once on a default Linux setup, because
   each stack uses two memory mappings.
 - Inside a spin, do not hold a mutex guard or a thread-local value across a

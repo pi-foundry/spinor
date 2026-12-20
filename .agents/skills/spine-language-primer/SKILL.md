@@ -200,11 +200,14 @@ path[0].y = 20;                  // assign into elements and their fields
 elements, a set's elements, a dict's keys (sorted) or a string's chars.
 The variable's type must be the element type. The collection is read once
 at the start, so changing it inside the loop does not change the loop.
-`break` and `continue` work as usual.
+`break` and `continue` work as usual. Over a channel, the loop receives
+until the channel is closed and empty (Go's `for v := range c`); it is the
+way to read a channel of a type with no zero value, such as `chan Socket`.
 
 ```c
 for (string w in counts) { print(w, counts[w]); }
 for (char c in "spine") { print(c); }
+for (int v in results) { total = total + v; }   // until close(results)
 ```
 
 **Variables.** C-style declarations, inside a function:
@@ -351,6 +354,20 @@ A failing function throws `Error { string area; string msg; }`.
   area `"file"`.
 - **Math:** `sqrt pow exp log log10 sin cos tan asin acos atan atan2 floor
   ceil round fabs fmod hypot`, on floats (ints convert on their own).
+- **Network (no TLS):** `Socket s = tcp_connect(host, port);`,
+  `chan Socket conns = tcp_listen("127.0.0.1:8080");` (`":8080"` = every
+  interface), `sock_read(s, max)` (`""` at the end), `sock_readline(s)`
+  (`string?` with its newline), `sock_write(s, data) sock_close(s)`.
+  HTTP: `HttpResponse r = http_get(url);` and
+  `http_post(url, content_type, body)` give `r.status r.headers r.body`
+  (header names lowercase; a 404 is not an error).
+  `chan HttpRequest reqs = http_listen(address);` then
+  `for (HttpRequest q in reqs) { q.reply <- HttpResponse{status: 200, headers: h, body: "hi"}; }`;
+  `q.path` keeps its query. `urlencode urldecode` as PHP. Calls wait on
+  helper threads, so other spins keep running; closing the listen
+  channel stops the server. Errors throw area `"net"` or `"http"`.
+  Arguments of `spin f(<-c)` are read before the spin starts, so that
+  `<-c` waits in the caller.
 
 
 ## Concurrency rules

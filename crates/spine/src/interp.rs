@@ -327,6 +327,30 @@ impl Interp {
         }
     }
 
+    /// `for (T x in c)`: receive until `c` is closed and empty. Kept out
+    /// of `stmt` so the frame of every recursive call stays small.
+    #[inline(never)]
+    fn for_in_chan(
+        &self,
+        ch: &spinor::Chan<Value>,
+        name: &str,
+        body: &[Stmt],
+        scopes: &mut Vec<Scope>,
+    ) -> Result<Flow, RuntimeError> {
+        while let Some(item) = ch.recv() {
+            scopes.push(Scope::from([(name.to_string(), item)]));
+            let flow = self.block(body, scopes);
+            scopes.pop();
+            match flow? {
+                Flow::Return(v) => return Ok(Flow::Return(v)),
+                Flow::Break => break,
+                Flow::Normal | Flow::Continue => {}
+            }
+            spinor::maybe_yield();
+        }
+        Ok(Flow::Normal)
+    }
+
     fn call(&self, name: &str, args: Vec<Value>, pos: Pos) -> Result<Value, RuntimeError> {
         spinor::maybe_yield();
         let Some(f) = self.0.functions.get(name) else {
@@ -660,8 +684,10 @@ impl Interp {
                 ..
             } => {
                 // The collection is read once; changing it in the body does
-                // not change the loop.
+                // not change the loop. A channel is read until it is closed
+                // and empty, like Go's `for x := range ch`.
                 let items: Vec<Value> = match self.expr(iter, scopes)? {
+                    Value::Chan(ch) => return self.for_in_chan(&ch, name, body, scopes),
                     Value::List(items) => items.iter().cloned().collect(),
                     Value::Set(items) => items.iter().map(|k| k.0.clone()).collect(),
                     Value::Dict(entries) => entries.keys().map(|k| k.0.clone()).collect(),

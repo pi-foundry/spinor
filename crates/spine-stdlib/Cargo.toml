@@ -23,5 +23,7 @@ path = "src/lib.rs"
 
 [dependencies]
 spine-lang = { path = "../spine", version = "0.1.0" }
+# Network calls wait on helper threads through spinor::run_outside.
+spinor = { path = "../spinor", version = "0.1.0" }
 # atof, clock and the time conversions call the C library, as C does.
 libc = "0.2"

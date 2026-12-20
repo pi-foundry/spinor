@@ -529,3 +529,69 @@ fn panic_in_a_spin_with_four_workers() {
     );
     spinor::run_with(four(), || {}).unwrap();
 }
+
+#[test]
+fn outside_work_is_not_a_deadlock() {
+    // The only spin waits on a channel that a plain thread fills later.
+    // Without the guard this would be reported as a deadlock.
+    let result = spinor::run_with(Config::default().workers(2), || {
+        let ch = Chan::new(1);
+        let tx = ch.clone();
+        let guard = spinor::outside_work();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(30));
+            tx.send(5).unwrap();
+            drop(guard);
+        });
+        assert_eq!(ch.recv(), Some(5));
+    });
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn deadlock_found_after_outside_work_ends() {
+    let result = spinor::run_with(Config::default().workers(1), || {
+        spinor::run_outside(|| std::thread::sleep(Duration::from_millis(5)));
+        let ch: Chan<i32> = Chan::new(0);
+        ch.recv();
+    });
+    assert!(
+        matches!(result, Err(RunError::Deadlock { blocked: 1 })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn run_outside_runs_in_parallel_with_spins() {
+    let result = spinor::run_with(Config::default().workers(1), || {
+        let ticks = Chan::new(100);
+        let tx = ticks.clone();
+        spinor::spin(move || {
+            for i in 0..5 {
+                tx.send(i).unwrap();
+                spinor::sleep(Duration::from_millis(2));
+            }
+            tx.close().unwrap();
+        });
+        // One worker, yet the spin above keeps running while this one waits.
+        let got = spinor::run_outside(|| {
+            std::thread::sleep(Duration::from_millis(40));
+            "done"
+        });
+        assert_eq!(got, "done");
+        assert_eq!(ticks.len(), 5);
+        assert_eq!(spinor::run_outside(|| 2 + 2), 4);
+    });
+    assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn run_outside_carries_panics() {
+    let result = panic::catch_unwind(|| {
+        spinor::run_with(Config::default().workers(1), || {
+            spinor::run_outside(|| panic!("outside boom"));
+        })
+    });
+    let payload = result.expect_err("the panic should reach run_with's caller");
+    assert_eq!(payload.downcast_ref::<&str>(), Some(&"outside boom"));
+}

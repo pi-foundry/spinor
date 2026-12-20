@@ -15,6 +15,7 @@
 mod collections;
 mod files;
 mod math;
+mod net;
 mod scan;
 mod stdio;
 mod strings;
@@ -33,5 +34,6 @@ pub fn library() -> Library {
     files::add(&mut lib);
     system::add(&mut lib);
     sync::add(&mut lib);
+    net::add(&mut lib);
     lib
 }

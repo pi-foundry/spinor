@@ -33,7 +33,10 @@
     "filesize", "mkdir", "rmdir", "scandir", "getcwd", "chdir", "copy",
     "basename", "dirname",
     "sqrt", "pow", "exp", "log", "log10", "sin", "cos", "tan", "asin", "acos",
-    "atan", "atan2", "floor", "ceil", "round", "fabs", "fmod", "hypot"
+    "atan", "atan2", "floor", "ceil", "round", "fabs", "fmod", "hypot",
+    "tcp_connect", "tcp_listen", "sock_read", "sock_readline", "sock_write",
+    "sock_close", "http_get", "http_post", "http_listen", "urlencode",
+    "urldecode"
   ],
   "operators": ["<-", "...", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "+", "-", "*", "/", "%", "<", ">", "=", "!", "&", "|", "^", "~", "?"]
 }

@@ -11,8 +11,11 @@
 - **Parking.** A spin that waits on a channel or a timer leaves its thread
   free. A short handshake makes sure no spin can ever run on two threads at
   once.
-- **Deadlocks.** When every worker is idle, nothing is queued and no timer
-  is set, `run` reports a deadlock.
+- **Deadlocks.** When every worker is idle, nothing is queued, no timer
+  is set and no outside work is pending, `run` reports a deadlock.
+- **Blocking work.** `run_outside(f)` runs `f` on a helper thread while
+  the spin waits, so a slow socket does not hold a worker. Go uses its
+  netpoller for this.
 
 The next two pages go deeper: [Inside spinor](references/internals.md)
 walks through the source files, and [Go's runtime, mapped](design.md)

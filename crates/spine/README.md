@@ -65,7 +65,8 @@ deadlock, `64` bad usage, or the code the program passed to `exit`.
   rest. A function can return a tuple: `int q, int r = divmod(a, b);`.
 - **Collections:** `list int`, `dict string int` and `set string`, with
   literals `[1, 2]`, `{"a": 1}` and `{"a", "b"}`, indexing `xs[i]` and
-  `d[k]`, and `for (int x in xs)` loops. Dict keys and set elements come
+  `d[k]`, and `for (int x in xs)` loops, which also read a channel until it
+  is closed. Dict keys and set elements come
   out in sorted order.
 - **nil and exceptions:** only an optional type such as `int?` or `Node?`
   can hold `nil`. `throw` takes any value and `catch` picks it by its
@@ -78,7 +79,7 @@ deadlock, `64` bad usage, or the code the program passed to `exit`.
 - **Functions:** `func add(a int, b int) int { return a + b; }`. Every
   path must end in `return`.
 - **Concurrency:** `spin f(args);`, `yield;`, `c <- v;`, `<-c`,
-  `recv(c, v)`, `close(c)`, `sleep(ms)`.
+  `recv(c, v)`, `for (T v in c)`, `close(c)`, `sleep(ms)`.
 - **One file, one program.** No modules.
 - A type checker finds mistakes before the program runs. If every spin is
   blocked, the program stops with a deadlock error, like Go.

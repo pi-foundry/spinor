@@ -578,10 +578,11 @@ impl Checker {
                     Some(Type::List(t) | Type::Set(t)) => Some(*t),
                     Some(Type::Dict(k, _)) => Some(*k),
                     Some(Type::Str) => Some(Type::Char),
+                    Some(Type::Chan(t)) => Some(*t),
                     Some(other) => {
                         self.err(
                             iter.pos(),
-                            format!("cannot loop over {}; `for (... in ...)` takes a list, a set, a dict or a string", a(&other)),
+                            format!("cannot loop over {}; `for (... in ...)` takes a list, a set, a dict, a string or a channel", a(&other)),
                         );
                         None
                     }

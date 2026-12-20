@@ -64,6 +64,8 @@ spinor::run(|| {
 | `yield_now()`, `sleep(d)` | Give other spins a turn; sleep without blocking the thread. |
 | `maybe_yield()` | Yield only when the current spin has used its time slice (10 ms). |
 | `Chan<T>`: `send`, `recv`, `close` | Buffered or unbuffered channels. |
+| `run_outside(f)` | Run blocking work (a socket, a pipe) on its own thread while the spin waits. |
+| `outside_work()` | A guard that tells the deadlock check outside work will wake a spin. |
 | `stack_remaining()`, `current()`, `live_spins()`, `workers()` | Facts a host language may need. |
 | `Config` | `workers(n)` (like Go's `GOMAXPROCS`), `stack_size`, `time_slice`, `max_free_stacks`. |
 
@@ -110,7 +112,8 @@ The rules in short:
   rest. A function can return a tuple: `int q, int r = divmod(a, b);`.
 - **Collections:** `list int`, `dict string int` and `set string`, with
   literals `[1, 2]`, `{"a": 1}` and `{"a", "b"}`, indexing `xs[i]` and
-  `d[k]`, and `for (int x in xs)` loops. Dict keys and set elements come
+  `d[k]`, and `for (int x in xs)` loops, which also read a channel until it
+  is closed. Dict keys and set elements come
   out in sorted order.
 - **nil and exceptions:** only an optional type such as `int?` or `Node?`
   can hold `nil`. `throw` takes any value and `catch` picks it by its
@@ -122,7 +125,7 @@ The rules in short:
 - **Names:** keywords are lowercase. Only struct names start with a
   capital letter.
 - **Concurrency:** `spin f(args);`, `yield;`, `c <- v;`, `<-c`,
-  `recv(c, v)`, `close(c)`, `sleep(ms)`.
+  `recv(c, v)`, `for (T v in c)`, `close(c)`, `sleep(ms)`.
 - **One file, one program.** No modules.
 - A type checker finds mistakes before the program runs. If every spin is
   blocked, the program stops with a deadlock error, like Go.

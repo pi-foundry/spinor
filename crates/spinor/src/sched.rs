@@ -220,6 +220,8 @@ pub(crate) struct Shared {
     runnable: AtomicUsize,
     /// Spins started and not finished.
     live: AtomicUsize,
+    /// Pieces of outside work (see [`outside_work`]) not finished yet.
+    outside: AtomicUsize,
     next_id: AtomicU64,
     /// Number of workers sleeping in `idle`; changed under `idle`'s lock.
     idle: Mutex<usize>,
@@ -247,6 +249,7 @@ impl Shared {
             stacks: Mutex::new(StackPool::new(config_max_free)),
             runnable: AtomicUsize::new(0),
             live: AtomicUsize::new(0),
+            outside: AtomicUsize::new(0),
             next_id: AtomicU64::new(1),
             idle: Mutex::new(0),
             idle_count: AtomicUsize::new(0),
@@ -562,9 +565,13 @@ fn idle(shared: &Shared) -> bool {
         if deadline.is_some_and(|d| d <= now) {
             break true;
         }
-        if deadline.is_none() && *sleeping == shared.locals.len() {
-            // Every worker is idle, nothing is queued and no timer is set:
-            // the spins still alive can never run again (Go's `checkdead`).
+        if deadline.is_none()
+            && *sleeping == shared.locals.len()
+            && shared.outside.load(Ordering::SeqCst) == 0
+        {
+            // Every worker is idle, nothing is queued, no timer is set and
+            // no outside work can wake a spin: the spins still alive can
+            // never run again (Go's `checkdead`).
             let live = shared.live.load(Ordering::SeqCst);
             let outcome = if live == 0 {
                 Outcome::Done
@@ -860,4 +867,92 @@ pub fn stack_remaining() -> Option<usize> {
 /// Worker threads of the runtime the current spin belongs to.
 pub fn workers() -> usize {
     current_spin().map_or(0, |s| s.spin().shared.locals.len())
+}
+
+/// A promise that work outside the runtime, such as a thread waiting on
+/// the network, will wake a spin later. Made by [`outside_work`].
+///
+/// While one is alive, a run with every spin asleep and no timer set is
+/// not a deadlock: the workers wait instead. Wake the spin (for example
+/// by sending on a buffered [`Chan`](crate::Chan)) before dropping the
+/// guard, so the runtime never sees a moment with neither.
+#[must_use = "the outside work ends when this guard is dropped"]
+pub struct OutsideWork {
+    shared: Option<Arc<Shared>>,
+}
+
+/// Tell the runtime that outside work is pending, until the returned guard
+/// is dropped. Go's netpoller plays this role in Go's `checkdead`.
+///
+/// Outside a spin the guard does nothing.
+pub fn outside_work() -> OutsideWork {
+    let shared = current_spin().map(|s| Arc::clone(&s.spin().shared));
+    if let Some(shared) = &shared {
+        shared.outside.fetch_add(1, Ordering::SeqCst);
+    }
+    OutsideWork { shared }
+}
+
+impl Drop for OutsideWork {
+    fn drop(&mut self) {
+        if let Some(shared) = self.shared.take() {
+            shared.outside.fetch_sub(1, Ordering::SeqCst);
+            // Idle workers may be waiting with no deadline only because of
+            // this work: let them check for a deadlock again.
+            let _guard = lock(&shared.idle);
+            shared.wakeup.notify_all();
+        }
+    }
+}
+
+impl fmt::Debug for OutsideWork {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OutsideWork")
+            .field("active", &self.shared.is_some())
+            .finish()
+    }
+}
+
+/// Run `f` on a new OS thread while the current spin waits, and return
+/// its result. The worker thread runs other spins meanwhile, so `f` may
+/// block (on a socket, a pipe, a slow disk). A panic in `f` continues in
+/// the caller. Outside a spin, `f` runs on the calling thread.
+///
+/// ```
+/// spinor::run(|| {
+///     let n = spinor::run_outside(|| {
+///         std::thread::sleep(std::time::Duration::from_millis(1));
+///         7
+///     });
+///     assert_eq!(n, 7);
+/// })
+/// .unwrap();
+/// ```
+pub fn run_outside<T, F>(f: F) -> T
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    if current_spin().is_none() {
+        return f();
+    }
+    let guard = outside_work();
+    let done = crate::Chan::new(1);
+    let tx = done.clone();
+    thread::Builder::new()
+        .name("spinor-outside".into())
+        .spawn(move || {
+            let result = panic::catch_unwind(AssertUnwindSafe(f));
+            // The buffer has room, so this never waits.
+            let _ = tx.send(result);
+            drop(guard);
+        })
+        .expect("spinor: cannot start a thread for outside work");
+    match done
+        .recv()
+        .expect("spinor: outside work ended without a result")
+    {
+        Ok(value) => value,
+        Err(payload) => panic::resume_unwind(payload),
+    }
 }

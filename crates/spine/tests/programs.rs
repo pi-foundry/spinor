@@ -278,3 +278,44 @@ fn compile_errors_are_reported_before_running() {
         "1:8: struct names start with a capital letter: `box`"
     );
 }
+
+#[test]
+fn for_in_reads_a_channel_until_it_is_closed() {
+    let src = r#"
+func produce(out chan int) {
+    for (int i = 1; i <= 4; i = i + 1) {
+        out <- i * 10;
+    }
+    close(out);
+    return;
+}
+
+func main() {
+    chan int c = chan(0);
+    spin produce(c);
+    int total = 0;
+    for (int v in c) {
+        if (v == 20) {
+            continue;
+        }
+        total = total + v;
+    }
+    print(total);
+    chan string words = chan(3);
+    words <- "a";
+    words <- "b";
+    words <- "c";
+    for (string w in words) {
+        print(w);
+        if (w == "b") {
+            break;
+        }
+    }
+    print(len(words));
+    return;
+}
+"#;
+    for workers in [1, 4] {
+        assert_eq!(run_ok(src, workers), "80\na\nb\n1\n");
+    }
+}

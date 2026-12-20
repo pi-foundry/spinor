@@ -217,6 +217,47 @@ never change.
 {{#include ../../../examples/constants.spn}}
 ```
 
-## Coming next
+## Network
 
-A small TCP and HTTP library.
+TCP sockets and a small HTTP/1.1 client and server, without TLS (so
+`http://` only). Every call that can wait on the network runs on a helper
+thread while the calling spin waits, so the other spins keep running. While
+such a call is pending, a program that looks stuck is not called a
+deadlock: it may be waiting for the next connection.
+
+Listening gives a channel. `tcp_listen` sends each new connection on it as
+a `Socket`; `http_listen` sends each request as an `HttpRequest`, and the
+program answers by sending an `HttpResponse` on the request's `reply`
+channel. Closing the channel stops the listener. Loop over it with
+`for (HttpRequest r in requests) { ... }`. Errors throw an `Error` with
+area `"net"` or `"http"`; an HTTP status such as `404` is not an error.
+
+```c
+struct HttpResponse { int status; dict string string headers; string body; }
+struct HttpRequest {
+    string method; string path; dict string string headers; string body;
+    chan HttpResponse reply;
+}
+```
+
+| Function | What it does |
+| --- | --- |
+| `tcp_connect(host, port)` | Connect, and return a `Socket`. |
+| `tcp_listen(address)` | Listen on `"127.0.0.1:8080"` (or `":8080"` for every interface), and return a `chan Socket` of new connections. |
+| `sock_read(s, max)` | Up to `max` bytes, as soon as some arrive; `""` once the other side has closed. |
+| `sock_readline(s)` | The next line with its newline, or `nil` at the end, like `fgets`. |
+| `sock_write(s, data)` | Send all of `data`, and return its length. |
+| `sock_close(s)` | Close the socket. |
+| `http_get(url)` | Fetch `url`, and return the `HttpResponse`. Redirects are not followed. |
+| `http_post(url, content_type, body)` | Send `body` with a `POST`. |
+| `http_listen(address)` | Serve HTTP on `address`, and return a `chan HttpRequest`. The path keeps its query (`/find?q=x`). |
+| `urlencode(s)`, `urldecode(s)` | PHP's: spaces become `+`, and every byte but letters, digits and `-_.` becomes `%XX`. |
+
+Header names in a received request or response are lowercase:
+`r.headers["content-type"]`. One connection carries one request; the
+server adds `Content-Length`, `Connection: close` and, if the program set
+none, `Content-Type: text/plain; charset=utf-8`.
+
+```c
+{{#include ../../../examples/net.spn}}
+```

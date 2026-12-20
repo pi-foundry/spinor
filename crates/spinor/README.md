@@ -51,6 +51,8 @@ spinor::run(|| {
 | `yield_now()`, `sleep(d)` | Give other spins a turn; sleep without blocking the thread. |
 | `maybe_yield()` | Yield only when the current spin has used its time slice (10 ms). |
 | `Chan<T>`: `send`, `recv`, `close` | Buffered or unbuffered channels. |
+| `run_outside(f)` | Run blocking work (a socket, a pipe) on its own thread while the spin waits. |
+| `outside_work()` | A guard that tells the deadlock check outside work will wake a spin. |
 | `stack_remaining()`, `current()`, `live_spins()`, `workers()` | Facts a host language may need. |
 | `Config` | `workers(n)` (like Go's `GOMAXPROCS`), `stack_size`, `time_slice`, `max_free_stacks`. |
 

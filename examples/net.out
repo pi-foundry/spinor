@@ -1,0 +1,9 @@
+HELLO, SPINS
+GOODBYE
+GET /hello -> 200 Hello from Spine!
+served by spine as text/plain; charset=utf-8
+POST /people -> 201 Welcome, José María.
+GET /missing -> 404 No page at /missing?x=1
+the server answered 3 requests
+a+b%26c%3Dd%2F%C3%A9 -> a b&c=d/é
+http error: https://example.com/: https is not supported, only http (Spine has no TLS)

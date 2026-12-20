@@ -27,6 +27,10 @@
 //! fixed-size stacks with a guard page, and channels without `select`.
 //! [`Config::workers`] sets the number of threads; `workers(1)` gives a
 //! fixed, repeatable order.
+//!
+//! Blocking work (sockets, pipes) goes to [`run_outside`], which runs it on
+//! its own thread while the spin waits. [`outside_work`] tells the deadlock
+//! check that such work is pending.
 
 mod arch;
 mod chan;
@@ -37,6 +41,6 @@ mod timers;
 
 pub use chan::{Chan, CloseError, SendError};
 pub use sched::{
-    Config, RunError, SpinId, current, live_spins, maybe_yield, run, run_with, sleep, spin,
-    stack_remaining, workers, yield_now,
+    Config, OutsideWork, RunError, SpinId, current, live_spins, maybe_yield, outside_work, run,
+    run_outside, run_with, sleep, spin, stack_remaining, workers, yield_now,
 };

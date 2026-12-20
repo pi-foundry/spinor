@@ -44,6 +44,8 @@ clear message. Rust 1.88 or newer.
 | `maybe_yield()` | Yield only if this spin has run for its time slice (default 10 ms). Cheap: call it at every loop back-edge. |
 | `sleep(Duration)` | Park this spin on a timer; the thread keeps working. |
 | `Chan<T>::new(cap)` | Channel, `0` = unbuffered. `send(v) -> Result<(), SendError<T>>`, `recv() -> Option<T>` (`None` = closed and empty), `close() -> Result<(), CloseError>`, plus `len`, `cap`, `is_empty`, `is_closed`, `same_channel`. Clones share one channel. |
+| `run_outside(f) -> T` | Run blocking work `f` (a socket, a pipe, a slow disk) on a new OS thread while this spin is parked; the worker keeps running other spins. A panic in `f` continues in the caller. Outside a spin, `f` just runs. |
+| `outside_work() -> OutsideWork` | A guard: while it lives, a run with every spin parked and no timer is **not** a deadlock, because outside work will wake a spin. Wake the spin (a buffered `send`) before dropping it. `run_outside` uses it. |
 | `stack_remaining() -> Option<usize>` | Bytes left on this spin's stack. |
 | `current() -> Option<SpinId>`, `live_spins()`, `workers()` | Facts for diagnostics. |
 | `Config` | Builder: `workers(n)` (Go's `GOMAXPROCS`, default = CPUs), `stack_size(bytes)` (default 256 KiB), `time_slice(d)` (default 10 ms), `max_free_stacks(n)` (default 65,536). |
@@ -142,8 +144,10 @@ complete, compiled host program that uses every step is in
   on another thread. And while a parked spin holds a lock, every other
   spin that asks for that lock blocks its whole worker thread.
 - Blocking OS calls (file reads, `std::thread::sleep`, a blocking socket)
-  block the **thread**, not just the spin. Keep them short, or keep fewer
-  of them than workers. spinor has no syscall handoff yet.
+  block the **thread**, not just the spin. Wrap ones that can wait long in
+  `run_outside(|| ...)`, which moves them to a helper thread (a simple
+  stand-in for Go's netpoller and syscall handoff). Spine's sockets and
+  HTTP do this; its file calls stay on the worker.
 - `Chan::send`/`recv` that would wait, called **outside a spin** (on a
   plain thread), panic. A thread outside the runtime may still `send` when
   a spin is waiting to receive or the buffer has room, and that wakes the
@@ -154,9 +158,10 @@ complete, compiled host program that uses every step is in
   deterministic. Run the same tests again with several workers.
 - **Deadlock** is reported when every worker is idle, no spin is
   runnable and no timer is pending: `all spins are asleep - deadlock!`.
-  The check cannot see threads outside the runtime. If a spin waits only
-  for an outside thread, keep a timer pending (a spin that sleeps in a
-  short loop until the value arrives) or the run ends as a deadlock.
+  The check cannot see threads outside the runtime on its own. If a spin
+  waits for an outside thread, hold an `outside_work()` guard until that
+  thread has woken it (`run_outside` does this for you), or the run ends
+  as a deadlock.
 - About 32,000 spins can be alive at once on a default Linux setup (each
   stack is two memory mappings; `vm.max_map_count` is 65,530). Stacks are
   lazy: 10,000 live spins with 8 MiB stacks used about 48 MiB.
