@@ -1,0 +1,89 @@
+// Lists, dicts and sets. Like every Spine value they are copied when
+// assigned, passed or sent; the copy is cheap until one side changes.
+// Dict keys and set elements always come out in sorted order.
+
+struct Point {
+    int x;
+    int y;
+}
+
+func count_words(words list string) dict string int {
+    dict string int counts;
+    for (string w in words) {
+        counts[w] = counts[w] + 1;    // a missing key reads as 0
+    }
+    return counts;
+}
+
+func total(xs list int) int {
+    int sum = 0;
+    for (int x in xs) {
+        sum = sum + x;
+    }
+    return sum;
+}
+
+// A list sent to a spin is the spin's own copy.
+func double_all(xs list int, out chan list int) {
+    for (int i = 0; i < len(xs); i = i + 1) {
+        xs[i] = xs[i] * 2;
+    }
+    out <- xs;
+    return;
+}
+
+func main() {
+    list int xs = [3, 1, 2];
+    xs = append(xs, 5);
+    xs[0] = 30;
+    print(xs, len(xs), total(xs));
+    print(xs + [7, 8], has(xs, 5), has(xs, 4));
+
+    dict string int counts = count_words(["to", "be", "or", "not", "to", "be"]);
+    print(counts, len(counts), counts["to"], counts["maybe"]);
+    for (string w in counts) {
+        if (counts[w] > 1) {
+            print(w, "appears", counts[w], "times");
+        }
+    }
+    delete(counts, "or");
+    print(has(counts, "or"), counts);
+
+    set string seen = {"b", "a"};
+    seen = append(seen, "c");
+    seen = append(seen, "a");
+    print(seen, has(seen, "a"), len(seen));
+    set int empty = {};
+    print(empty, len(empty));
+
+    list Point path = [Point{x: 0, y: 0}, Point{x: 1, y: 2}];
+    path[1].y = 20;
+    print(path);
+
+    dict (int, int) string grid = {(0, 0): "origin", (1, 2): "here"};
+    print(grid[(1, 2)], grid);
+
+    list list int rows = [[1, 2], [3]];
+    rows[1] = append(rows[1], 4);
+    print(rows, rows[1][1]);
+
+    string word = "spine";
+    for (char c in word) {
+        if (c == 'i') {
+            continue;
+        }
+        print(c);
+    }
+    print(word[0], has(word, "pi"));
+
+    chan list int out = chan(0);
+    spin double_all(xs, out);
+    print("doubled", <-out, "mine", xs);
+
+    try {
+        print(xs[10]);
+    } catch (Error e) {
+        print(e.area, e.msg);
+    }
+    return;
+}

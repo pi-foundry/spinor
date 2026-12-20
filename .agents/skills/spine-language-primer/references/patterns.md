@@ -79,9 +79,9 @@ func numbers(n int, out chan int) {
     return;
 }
 
-func double(in chan int, out chan int) {
+func double(input chan int, out chan int) {
     int v;
-    while (recv(in, v)) {
+    while (recv(input, v)) {
         out <- v * 2;
     }
     close(out);

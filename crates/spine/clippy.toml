@@ -1,0 +1,4 @@
+# Dict keys and set elements never hold channels (the checker allows only
+# ints, chars, bools, strings, and tuples and structs of those), so a Key
+# has no interior mutability in practice.
+ignore-interior-mutability = ["spine::value::Key"]

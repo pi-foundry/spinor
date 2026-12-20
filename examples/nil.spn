@@ -20,12 +20,12 @@ func index_of(word string, words (string, string, string)) int? {
     return nil;
 }
 
-func total(list Node?) int {
-    if (list == nil) {
+func total(head Node?) int {
+    if (head == nil) {
         return 0;
     }
-    // From here on `list` is a Node.
-    return list.value + total(list.next);
+    // From here on `head` is a Node.
+    return head.value + total(head.next);
 }
 
 func main() {
@@ -37,9 +37,9 @@ func main() {
     int? missing = index_of("bool", words);
     print("bool:", missing, missing == nil);
 
-    Node list = Node{value: 1, next: Node{value: 2, next: Node{value: 3}}};
-    print("total", total(list));
-    print(list);
+    Node chain = Node{value: 1, next: Node{value: 2, next: Node{value: 3}}};
+    print("total", total(chain));
+    print(chain);
 
     try {
         print((int) missing);

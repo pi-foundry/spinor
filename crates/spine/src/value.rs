@@ -2,6 +2,8 @@
 //! function, starting a spin or sending on a channel copies it. Only a
 //! channel is a handle: copies refer to the same channel.
 
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -22,6 +24,11 @@ pub enum Value {
     Chan(spinor::Chan<Value>),
     Struct(Arc<StructInfo>, Vec<Value>),
     Tuple(Vec<Value>),
+    /// Collections share their storage until one copy changes
+    /// (copy-on-write through `Arc::make_mut`), so copying them is cheap.
+    List(Arc<Vec<Value>>),
+    Dict(Arc<BTreeMap<Key, Value>>),
+    Set(Arc<BTreeSet<Key>>),
     Nil,
     /// The value being handled by a `catch`, kept so `throw;` can throw it
     /// again. Never visible to a program.
@@ -39,6 +46,9 @@ impl Value {
             Value::Chan(_) => "chan".into(),
             Value::Struct(info, _) => info.name.clone(),
             Value::Tuple(_) => "tuple".into(),
+            Value::List(_) => "list".into(),
+            Value::Dict(_) => "dict".into(),
+            Value::Set(_) => "set".into(),
             Value::Nil => "nil".into(),
             Value::Caught(_) => "caught exception".into(),
         }
@@ -57,8 +67,14 @@ impl Value {
                 a == b && x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.equals(q))
             }
             (Value::Nil, Value::Nil) => true,
-            (Value::Tuple(x), Value::Tuple(y)) => {
-                x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.equals(q))
+            (Value::Tuple(x), Value::Tuple(y)) => all_equal(x, y),
+            (Value::List(x), Value::List(y)) => all_equal(x, y),
+            (Value::Set(x), Value::Set(y)) => x == y,
+            (Value::Dict(x), Value::Dict(y)) => {
+                x.len() == y.len()
+                    && x.iter()
+                        .zip(y.iter())
+                        .all(|((k1, v1), (k2, v2))| k1 == k2 && v1.equals(v2))
             }
             _ => false,
         }
@@ -110,16 +126,31 @@ impl fmt::Display for Value {
                 }
                 f.write_str("}")
             }
+            Value::List(items) => {
+                f.write_str("[")?;
+                write_items(f, items.iter())?;
+                f.write_str("]")
+            }
+            Value::Set(items) => {
+                f.write_str("{")?;
+                write_items(f, items.iter().map(|k| &k.0))?;
+                f.write_str("}")
+            }
+            Value::Dict(entries) => {
+                f.write_str("{")?;
+                for (i, (k, v)) in entries.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{:?}: {v:?}", k.0)?;
+                }
+                f.write_str("}")
+            }
             Value::Nil => f.write_str("nil"),
             Value::Caught(_) => f.write_str("<caught exception>"),
             Value::Tuple(values) => {
                 f.write_str("(")?;
-                for (i, value) in values.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(", ")?;
-                    }
-                    write!(f, "{value:?}")?;
-                }
+                write_items(f, values.iter())?;
                 f.write_str(")")
             }
         }
@@ -135,3 +166,75 @@ impl fmt::Debug for Value {
         }
     }
 }
+
+/// `a, b, c`, with strings and chars quoted.
+fn write_items<'a>(
+    f: &mut fmt::Formatter<'_>,
+    items: impl Iterator<Item = &'a Value>,
+) -> fmt::Result {
+    for (i, value) in items.enumerate() {
+        if i > 0 {
+            f.write_str(", ")?;
+        }
+        write!(f, "{value:?}")?;
+    }
+    Ok(())
+}
+
+fn all_equal(x: &[Value], y: &[Value]) -> bool {
+    x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.equals(q))
+}
+
+/// A dict key or set element. The checker allows only ints, chars, bools,
+/// strings, and tuples and structs of those, which all have an order.
+#[derive(Clone)]
+pub struct Key(pub Value);
+
+/// The order of keys: by value within a type, part by part for tuples and
+/// structs.
+fn order(a: &Value, b: &Value) -> Ordering {
+    fn rank(v: &Value) -> u8 {
+        match v {
+            Value::Int(_) => 0,
+            Value::Char(_) => 1,
+            Value::Bool(_) => 2,
+            Value::Str(_) => 3,
+            Value::Tuple(_) => 4,
+            Value::Struct(..) => 5,
+            _ => 6,
+        }
+    }
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => x.cmp(y),
+        (Value::Char(x), Value::Char(y)) => x.cmp(y),
+        (Value::Bool(x), Value::Bool(y)) => x.cmp(y),
+        (Value::Str(x), Value::Str(y)) => x.cmp(y),
+        (Value::Tuple(x), Value::Tuple(y)) | (Value::Struct(_, x), Value::Struct(_, y)) => x
+            .iter()
+            .zip(y)
+            .map(|(p, q)| order(p, q))
+            .find(|o| o.is_ne())
+            .unwrap_or_else(|| x.len().cmp(&y.len())),
+        _ => rank(a).cmp(&rank(b)),
+    }
+}
+
+impl Ord for Key {
+    fn cmp(&self, other: &Key) -> Ordering {
+        order(&self.0, &other.0)
+    }
+}
+
+impl PartialOrd for Key {
+    fn partial_cmp(&self, other: &Key) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Key {
+    fn eq(&self, other: &Key) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for Key {}

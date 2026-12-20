@@ -104,9 +104,13 @@ func main() {
 
 The rules in short:
 
-- **Types:** `int`, `float`, `char`, `bool`, `string`, `chan T`, structs
-  and tuples. Numbers convert as in C, and casts like `(int) x` do the
+- **Types:** `int`, `float`, `char`, `bool`, `string`, `chan T`, structs,
+  tuples, lists, dicts and sets. Numbers convert as in C, and casts like `(int) x` do the
   rest. A function can return a tuple: `int q, int r = divmod(a, b);`.
+- **Collections:** `list int`, `dict string int` and `set string`, with
+  literals `[1, 2]`, `{"a": 1}` and `{"a", "b"}`, indexing `xs[i]` and
+  `d[k]`, and `for (int x in xs)` loops. Dict keys and set elements come
+  out in sorted order.
 - **nil and exceptions:** only an optional type such as `int?` or `Node?`
   can hold `nil`. `throw` takes any value and `catch` picks it by its
   type, in the style of early C++. Runtime errors arrive as the built-in

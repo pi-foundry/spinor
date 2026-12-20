@@ -14,9 +14,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::ast::*;
-use crate::check::as_place;
 use crate::lexer::Pos;
-use crate::value::{StructInfo, Value};
+use crate::value::{Key, StructInfo, Value};
 
 /// An error while running, or a thrown value on its way to a `catch`.
 /// If nothing catches it, it stops the whole program, like a Go panic.
@@ -221,6 +220,9 @@ impl Interp {
             Type::Chan(_) => Value::Chan(spinor::Chan::new(0)),
             Type::Tuple(items) => Value::Tuple(items.iter().map(|t| self.zero(t)).collect()),
             Type::Optional(_) | Type::Nil => Value::Nil,
+            Type::List(_) => Value::List(Arc::default()),
+            Type::Dict(..) => Value::Dict(Arc::default()),
+            Type::Set(_) => Value::Set(Arc::default()),
             Type::Struct(name) => {
                 let (info, types) = &self.0.structs[name];
                 Value::Struct(
@@ -294,6 +296,9 @@ impl Interp {
             "len" => match self.expr(&call.args[0], scopes)? {
                 Value::Str(s) => Value::Int(s.chars().count() as i64),
                 Value::Chan(c) => Value::Int(c.len() as i64),
+                Value::List(items) => Value::Int(items.len() as i64),
+                Value::Dict(entries) => Value::Int(entries.len() as i64),
+                Value::Set(items) => Value::Int(items.len() as i64),
                 other => {
                     return err(
                         pos,
@@ -319,9 +324,73 @@ impl Interp {
                     None => Value::Bool(false),
                 }
             }
+            "append" => {
+                let collection = self.expr(&call.args[0], scopes)?;
+                let item = self.expr(&call.args[1], scopes)?;
+                append(collection, item, pos)?
+            }
+            "has" => {
+                let collection = self.expr(&call.args[0], scopes)?;
+                let item = self.expr(&call.args[1], scopes)?;
+                Value::Bool(match (&collection, &item) {
+                    (Value::List(items), _) => items.iter().any(|v| v.equals(&item)),
+                    (Value::Set(items), _) => items.contains(&Key(item)),
+                    (Value::Dict(entries), _) => entries.contains_key(&Key(item)),
+                    (Value::Str(s), Value::Str(part)) => s.contains(&**part),
+                    _ => {
+                        return err(
+                            pos,
+                            format!("has needs a collection, got a {}", collection.type_name()),
+                        );
+                    }
+                })
+            }
+            "delete" => {
+                let Some(place) = as_place(&call.args[0]) else {
+                    return err(pos, "delete needs a variable");
+                };
+                let item = self.expr(&call.args[1], scopes)?;
+                let steps = self.steps(&place, scopes)?;
+                let slot = slot_mut(scopes, &place, &steps, false)?;
+                match slot {
+                    Value::Dict(entries) => {
+                        Arc::make_mut(entries).remove(&Key(item));
+                    }
+                    Value::Set(items) => {
+                        Arc::make_mut(items).remove(&Key(item));
+                    }
+                    Value::List(items) => {
+                        let i = list_index(&item, items.len(), pos)?;
+                        Arc::make_mut(items).remove(i);
+                    }
+                    other => {
+                        return err(
+                            pos,
+                            format!("delete needs a collection, got a {}", other.type_name()),
+                        );
+                    }
+                }
+                Value::Bool(false)
+            }
             _ => return Ok(None),
         };
         Ok(Some(value))
+    }
+
+    /// The steps of a place, with each index evaluated.
+    fn steps(
+        &self,
+        place: &Place,
+        scopes: &mut Vec<Scope>,
+    ) -> Result<Vec<StepValue>, RuntimeError> {
+        place
+            .path
+            .iter()
+            .map(|step| match step {
+                Step::Field(name) => Ok(StepValue::Field(name.clone())),
+                Step::Index(e) => Ok(StepValue::Index(self.expr(e, scopes)?)),
+            })
+            .collect()
     }
 
     fn stmts(&self, stmts: &[Stmt], scopes: &mut Vec<Scope>) -> Result<Flow, RuntimeError> {
@@ -345,19 +414,10 @@ impl Interp {
         &self,
         place: &Place,
         value: Value,
-        scopes: &mut [Scope],
+        scopes: &mut Vec<Scope>,
     ) -> Result<(), RuntimeError> {
-        let Some(mut slot) = scopes.iter_mut().rev().find_map(|s| s.get_mut(&place.name)) else {
-            return err(place.pos, format!("undeclared variable `{}`", place.name));
-        };
-        for field in &place.fields {
-            let ty = slot.type_name();
-            slot = match slot.field_mut(field) {
-                Some(inner) => inner,
-                None => return err(place.pos, format!("a {ty} has no field `{field}`")),
-            };
-        }
-        *slot = value;
+        let steps = self.steps(place, scopes)?;
+        *slot_mut(scopes, place, &steps, true)? = value;
         Ok(())
     }
 
@@ -385,6 +445,19 @@ impl Interp {
                 }
             }
             Stmt::Assign { target, value, .. } => {
+                // `xs = append(xs, x)` grows `xs` in place instead of
+                // copying it. Only `x` can have effects, so it goes first.
+                if let Expr::Call(call) = value
+                    && call.name == "append"
+                    && target.path.is_empty()
+                    && matches!(&call.args[0], Expr::Var { name, .. } if *name == target.name)
+                {
+                    let item = self.expr(&call.args[1], scopes)?;
+                    let slot = slot_mut(scopes, target, &[], false)?;
+                    let collection = std::mem::replace(slot, Value::Nil);
+                    *slot = append(collection, item, call.pos)?;
+                    return Ok(Flow::Normal);
+                }
                 let value = self.expr(value, scopes)?;
                 self.assign(target, value, scopes)?;
             }
@@ -426,6 +499,34 @@ impl Interp {
                 );
                 scopes.pop();
                 return result;
+            }
+            Stmt::ForIn {
+                name,
+                iter,
+                body,
+                pos,
+                ..
+            } => {
+                // The collection is read once; changing it in the body does
+                // not change the loop.
+                let items: Vec<Value> = match self.expr(iter, scopes)? {
+                    Value::List(items) => items.iter().cloned().collect(),
+                    Value::Set(items) => items.iter().map(|k| k.0.clone()).collect(),
+                    Value::Dict(entries) => entries.keys().map(|k| k.0.clone()).collect(),
+                    Value::Str(s) => s.chars().map(Value::Char).collect(),
+                    other => return err(*pos, format!("cannot loop over a {}", other.type_name())),
+                };
+                for item in items {
+                    scopes.push(Scope::from([(name.clone(), item)]));
+                    let flow = self.block(body, scopes);
+                    scopes.pop();
+                    match flow? {
+                        Flow::Return(v) => return Ok(Flow::Return(v)),
+                        Flow::Break => break,
+                        Flow::Normal | Flow::Continue => {}
+                    }
+                    spinor::maybe_yield();
+                }
             }
             Stmt::Break { .. } => return Ok(Flow::Break),
             Stmt::Throw {
@@ -597,6 +698,45 @@ impl Interp {
                 value => cast(value, to, *pos),
             },
             Expr::Nil(_) => Ok(Value::Nil),
+            Expr::List { items, .. } => Ok(Value::List(Arc::new(self.args(items, scopes)?))),
+            Expr::Set { items, .. } => Ok(Value::Set(Arc::new(
+                self.args(items, scopes)?.into_iter().map(Key).collect(),
+            ))),
+            Expr::Dict { entries, .. } => {
+                let mut map = std::collections::BTreeMap::new();
+                for (k, v) in entries {
+                    let k = self.expr(k, scopes)?;
+                    let v = self.expr(v, scopes)?;
+                    map.insert(Key(k), v);
+                }
+                Ok(Value::Dict(Arc::new(map)))
+            }
+            Expr::Index {
+                expr,
+                index,
+                zero,
+                pos,
+            } => {
+                let base = self.expr(expr, scopes)?;
+                let index = self.expr(index, scopes)?;
+                match base {
+                    Value::List(items) => Ok(items[list_index(&index, items.len(), *pos)?].clone()),
+                    Value::Str(s) => {
+                        let count = s.chars().count();
+                        let i = list_index(&index, count, *pos)?;
+                        Ok(Value::Char(s.chars().nth(i).unwrap_or('\0')))
+                    }
+                    Value::Dict(entries) => match entries.get(&Key(index)) {
+                        Some(v) => Ok(v.clone()),
+                        // A missing key reads as the zero value, as in Go.
+                        None => match zero {
+                            Some(t) => Ok(self.zero(t)),
+                            None => err(*pos, "key not found"),
+                        },
+                    },
+                    other => err(*pos, format!("cannot index a {}", other.type_name())),
+                }
+            }
             Expr::Str(s, _) => Ok(Value::Str(s.clone())),
             Expr::Bool(b, _) => Ok(Value::Bool(*b)),
             Expr::Var { name, pos } => match scopes.iter().rev().find_map(|s| s.get(name)) {
@@ -741,6 +881,12 @@ fn binary(op: BinaryOp, l: Value, r: Value, pos: Pos) -> Result<Value, RuntimeEr
         (Eq, _, _) => Ok(Value::Bool(l.equals(&r))),
         (Ne, _, _) => Ok(Value::Bool(!l.equals(&r))),
         (Add, Value::Str(a), Value::Str(b)) => Ok(Value::Str(format!("{a}{b}").into())),
+        (Add, Value::List(a), Value::List(b)) => {
+            let mut items = Vec::with_capacity(a.len() + b.len());
+            items.extend(a.iter().cloned());
+            items.extend(b.iter().cloned());
+            Ok(Value::List(Arc::new(items)))
+        }
         (Div | Rem, Value::Int(_), Value::Int(0)) => err(pos, "division by zero"),
         (_, Value::Int(a), Value::Int(b)) => {
             let (a, b) = (*a, *b);
@@ -795,6 +941,88 @@ fn binary(op: BinaryOp, l: Value, r: Value, pos: Pos) -> Result<Value, RuntimeEr
                 l.type_name(),
                 r.type_name()
             ),
+        ),
+    }
+}
+
+/// A step of a place, with its index evaluated.
+enum StepValue {
+    Field(String),
+    Index(Value),
+}
+
+/// The value a place names, ready to change. With `insert`, a last step
+/// into a dict adds the key if it is missing.
+fn slot_mut<'a>(
+    scopes: &'a mut [Scope],
+    place: &Place,
+    steps: &[StepValue],
+    insert: bool,
+) -> Result<&'a mut Value, RuntimeError> {
+    let pos = place.pos;
+    let Some(mut slot) = scopes.iter_mut().rev().find_map(|s| s.get_mut(&place.name)) else {
+        return err(pos, format!("undeclared variable `{}`", place.name));
+    };
+    for (i, step) in steps.iter().enumerate() {
+        let last = i + 1 == steps.len();
+        slot = match (step, slot) {
+            (StepValue::Field(field), slot) => {
+                let ty = slot.type_name();
+                match slot.field_mut(field) {
+                    Some(inner) => inner,
+                    None => return err(pos, format!("a {ty} has no field `{field}`")),
+                }
+            }
+            (StepValue::Index(index), Value::List(items)) => {
+                let i = list_index(index, items.len(), pos)?;
+                &mut Arc::make_mut(items)[i]
+            }
+            (StepValue::Index(index), Value::Dict(entries)) => {
+                let entries = Arc::make_mut(entries);
+                let key = Key(index.clone());
+                if insert && last {
+                    entries.entry(key).or_insert(Value::Nil)
+                } else {
+                    match entries.get_mut(&key) {
+                        Some(v) => v,
+                        None => return err(pos, format!("key {index:?} not found")),
+                    }
+                }
+            }
+            (StepValue::Index(_), other) => {
+                return err(pos, format!("cannot index a {}", other.type_name()));
+            }
+        };
+    }
+    Ok(slot)
+}
+
+/// A list index as a position, if it is in range.
+fn list_index(index: &Value, len: usize, pos: Pos) -> Result<usize, RuntimeError> {
+    match index {
+        Value::Int(i) if usize::try_from(*i).is_ok_and(|i| i < len) => Ok(*i as usize),
+        Value::Int(i) => err(pos, format!("index {i} is out of range for length {len}")),
+        other => err(
+            pos,
+            format!("an index must be an int, got a {}", other.type_name()),
+        ),
+    }
+}
+
+/// `append(xs, x)`: the list or set with `x` added.
+fn append(collection: Value, item: Value, pos: Pos) -> Result<Value, RuntimeError> {
+    match collection {
+        Value::List(mut items) => {
+            Arc::make_mut(&mut items).push(item);
+            Ok(Value::List(items))
+        }
+        Value::Set(mut items) => {
+            Arc::make_mut(&mut items).insert(Key(item));
+            Ok(Value::Set(items))
+        }
+        other => err(
+            pos,
+            format!("append needs a list or a set, got a {}", other.type_name()),
         ),
     }
 }

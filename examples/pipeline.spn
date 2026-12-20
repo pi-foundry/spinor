@@ -12,9 +12,9 @@ func numbers(n int, out chan int) {
     return;
 }
 
-func squares(in chan int, out chan int) {
+func squares(input chan int, out chan int) {
     int v;
-    while (recv(in, v)) {
+    while (recv(input, v)) {
         sleep(1);             // pretend this is slow work
         out <- v * v;
     }

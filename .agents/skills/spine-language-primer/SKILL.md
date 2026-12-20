@@ -75,7 +75,9 @@ parameters, fields) must start with a lowercase letter or `_`.
 
 **Types.** `int` (64-bit signed), `float` (64-bit), `char` (one Unicode
 character), `bool`, `string`, `chan T` (any `T`, including structs and
-`chan chan int`), structs, and tuples such as `(int, string)`.
+`chan chan int`), structs, tuples such as `(int, string)`, and the
+collections `list T`, `dict K V` and `set T` (nest them freely:
+`dict string list int`).
 
 **Numbers, as in C.** An `int` turns into a `float`, and a `char` into an
 `int`, wherever C would convert them on its own: `float f = 3;`,
@@ -160,6 +162,48 @@ of `try` blocks: an exception never crosses into another spin. A `throw`
 counts as an ending for the "every path must return" rule, and so does a
 `try` whose body and catches all end.
 
+**Collections.** Lists, dicts and sets are values like everything else.
+
+```c
+list int xs = [3, 1, 2];
+xs = append(xs, 5);              // append gives a new list; assign it back
+xs[0] = 30;                      // indexes start at 0
+print(xs[1], len(xs), has(xs, 5), xs + [7, 8]);
+
+dict string int counts = {};     // or {"a": 1, "b": 2}
+counts["to"] = counts["to"] + 1; // a missing key reads as the zero value
+delete(counts, "to");            // also delete(s, x) and delete(xs, i)
+
+set string seen = {"b", "a"};    // {} is an empty dict, or set where one is wanted
+seen = append(seen, "c");        // adding a value twice keeps one
+list Point path = [Point{x: 0, y: 0}];
+path[0].y = 20;                  // assign into elements and their fields
+```
+
+- Dict keys and set elements are ints, chars, bools, strings, or tuples
+  and structs of those. Both come out in **sorted order**, so output is
+  always the same.
+- `[]` and `{}` need a declared type to fill (`print([])` is an error).
+  A non-empty literal takes its type from its first item.
+- Indexing past the end of a list, or a negative index, is a runtime
+  error. A string can be indexed (`s[0]` is a `char`) but not changed in
+  place. Sets have no index; use `has` or a loop.
+- A list can hold its own struct type, so trees work:
+  `struct Tree { int v; list Tree kids; }`.
+- Copies are cheap: storage is shared until one copy changes. A list
+  passed to a function or sent to a spin is still that function's own copy.
+
+**Loops over collections.** `for (T x in c) { ... }` runs over a list's
+elements, a set's elements, a dict's keys (sorted) or a string's chars.
+The variable's type must be the element type. The collection is read once
+at the start, so changing it inside the loop does not change the loop.
+`break` and `continue` work as usual.
+
+```c
+for (string w in counts) { print(w, counts[w]); }
+for (char c in "spine") { print(c); }
+```
+
 **Variables.** C-style declarations, always inside a function:
 
 ```c
@@ -169,7 +213,7 @@ Point p;               // zero value: Point{x: 0, y: 0}
 chan int c = chan(4);  // channels have no zero value: always give one
 ```
 
-Zero values: `0`, `0.0`, `'\0'`, `false`, `""`, `nil` for a `T?`, and structs of zeros. A struct with a
+Zero values: `0`, `0.0`, `'\0'`, `false`, `""`, `nil` for a `T?`, empty collections, and structs of zeros. A struct with a
 `chan` field has no zero value either, so it needs a literal that sets the
 channel. A name cannot be declared twice in the same block; an inner block
 may reuse it.
@@ -226,7 +270,10 @@ short-circuit.
 | `chan(n)` | `chan T` | A channel with a buffer of `n` (`0` = unbuffered). `T` comes from the context, so write `chan int c = chan(0);`, pass it straight to a `chan T` parameter, or assign it to a `chan T` variable. |
 | `close(c)` | none | No more values will be sent on `c`. |
 | `recv(c, v)` | `bool` | Receive into the variable or field `v`. Returns `false`, leaving `v` unchanged, once `c` is closed and empty. |
-| `len(x)` | `int` | Length of a string, or the number of values waiting in a channel's buffer. |
+| `len(x)` | `int` | Length of a string (in chars), list, dict or set, or the number of values waiting in a channel's buffer. |
+| `append(c, x)` | `list T` / `set T` | The list with `x` added at the end, or the set with `x` added. Write `xs = append(xs, x);`, which grows `xs` in place. |
+| `has(c, x)` | `bool` | Whether a list or set holds `x`, a dict has the key `x`, or a string contains the string `x`. |
+| `delete(c, k)` | none | Remove a dict key, a set element, or a list element by index, in place. `c` must be a variable, field or element. |
 
 `<-c` is the receive expression. On a closed, empty channel it gives the
 zero value of the element type, as in Go. Use `recv(c, v)` when you need

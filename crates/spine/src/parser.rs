@@ -8,29 +8,32 @@
 //! function = "func" name "(" (name type ("," name type)*)? ")" type? block
 //! type     = base "?"?
 //! base     = "int" | "float" | "char" | "bool" | "string" | "nil" | "chan" type
+//!          | "list" type | "set" type | "dict" type type
 //!          | Name | "(" type ("," type)+ ")"
 //! block    = "{" stmt* "}"
 //! stmt     = simple ";"
 //!          | "if" "(" expr ")" block ("else" (block | if))?
 //!          | "while" "(" expr ")" block | "return" expr? ";"
 //!          | "for" "(" simple? ";" expr? ";" simple? ")" block
+//!          | "for" "(" type name "in" expr ")" block
 //!          | "break" ";" | "continue" ";"
 //!          | "try" block ("catch" "(" (type name | "...") ")" block)+
 //!          | "throw" expr? ";"
 //!          | "spin" call ";" | "yield" ";" | block
 //! simple   = type name ("=" expr)? | type name ("," type name)+ "=" expr
 //!          | place "=" expr | expr "<-" expr | expr
-//! place    = name ("." field)*;  field = name | INT
+//! place    = name ("." field | "[" expr "]")*;  field = name | INT
 //! expr     = or;  or = and ("||" and)*;  and = bor ("&&" bor)*
 //! bor      = bxor ("|" bxor)*;  bxor = band ("^" band)*;  band = eq ("&" eq)*
 //! eq       = cmp (("==" | "!=") cmp)*;  cmp = shift (("<" | "<=" | ">" | ">=") shift)*
 //! shift    = sum (("<<" | ">>") sum)*
 //! sum      = term (("+" | "-") term)*;  term = unary (("*" | "/" | "%") unary)*
 //! unary    = ("!" | "-" | "~" | "<-") unary | "(" type ")" unary | postfix
-//! postfix  = primary ("." field)*
+//! postfix  = primary ("." field | "[" expr "]")*
 //! primary  = INT | FLOAT | CHAR | STRING | "true" | "false" | "nil" | name | call | "chan" "(" expr ")"
 //!          | Name "{" (name ":" expr ("," name ":" expr)* ","?)? "}" | "(" expr ")"
-//!          | "(" expr ("," expr)+ ")"
+//!          | "(" expr ("," expr)+ ")" | "[" (expr ("," expr)* ","?)? "]"
+//!          | "{" (expr ("," expr)* ","?)? "}" | "{" expr ":" expr ("," expr ":" expr)* ","? "}"
 //! ```
 //!
 //! `Name` starts with a capital letter (struct names); `name` starts with
@@ -171,7 +174,14 @@ impl Parser {
         match self.peek() {
             // A type keyword can only start a declaration, so a missing
             // name gets a clear error.
-            Tok::IntType | Tok::FloatType | Tok::CharType | Tok::BoolType | Tok::StringType => true,
+            Tok::IntType
+            | Tok::FloatType
+            | Tok::CharType
+            | Tok::BoolType
+            | Tok::StringType
+            | Tok::List
+            | Tok::Dict
+            | Tok::Set => true,
             // `nil n;` declares a variable of the nil type.
             Tok::Nil => matches!(self.peek_at(1), Tok::Ident(_) | Tok::Question),
             // `chan int c` and `chan (int, int) c` are types; `chan(0)` is
@@ -208,7 +218,8 @@ impl Parser {
             | Tok::BoolType
             | Tok::StringType
             | Tok::Nil => Some(k + 1),
-            Tok::Chan => self.skip_type(k + 1),
+            Tok::Chan | Tok::List | Tok::Set => self.skip_type(k + 1),
+            Tok::Dict => self.skip_type(self.skip_type(k + 1)?),
             Tok::Ident(name) if is_capitalized(name) => Some(k + 1),
             Tok::LParen => {
                 let mut k = self.skip_type(k + 1)?;
@@ -248,6 +259,19 @@ impl Parser {
                 self.advance();
                 return Ok(Type::Chan(Box::new(self.ty()?)));
             }
+            Tok::List => {
+                self.advance();
+                return Ok(Type::List(Box::new(self.ty()?)));
+            }
+            Tok::Set => {
+                self.advance();
+                return Ok(Type::Set(Box::new(self.ty()?)));
+            }
+            Tok::Dict => {
+                self.advance();
+                let key = self.ty()?;
+                return Ok(Type::Dict(Box::new(key), Box::new(self.ty()?)));
+            }
             Tok::Ident(name) if is_capitalized(&name) => Type::Struct(name),
             Tok::LParen => {
                 self.advance();
@@ -274,7 +298,7 @@ impl Parser {
             }
             _ => {
                 return Err(self.error(
-                    "expected a type (int, float, char, bool, string, chan T, a tuple or a struct name)"
+                    "expected a type (int, float, char, bool, string, chan T, list T, dict K V, set T, a tuple or a struct name)"
                         .into(),
                 ));
             }
@@ -470,13 +494,18 @@ impl Parser {
                 pos,
             });
         }
-        if matches!(self.peek(), Tok::Ident(_)) && self.is_assignment() {
-            let target = self.place()?;
-            self.expect(Tok::Assign, "in the assignment")?;
+        let expr = self.expr()?;
+        if self.peek() == &Tok::Assign {
+            let Some(target) = as_place(&expr) else {
+                return Err(ParseError {
+                    msg: "cannot assign to this: only to a variable, a field or an element (`x`, `p.x`, `xs[i]`)".into(),
+                    pos,
+                });
+            };
+            self.advance();
             let value = self.expr()?;
             return Ok(Stmt::Assign { target, value, pos });
         }
-        let expr = self.expr()?;
         if self.peek() == &Tok::Arrow {
             let arrow = self.pos();
             self.advance();
@@ -525,6 +554,25 @@ impl Parser {
     fn for_stmt(&mut self) -> PResult<Stmt> {
         self.expect(Tok::For, "")?;
         self.expect(Tok::LParen, "after `for`")?;
+        if self.at_type()
+            && let Some(k) = self.skip_type(0)
+            && self.peek_at(k + 1) == &Tok::In
+        {
+            let pos = self.pos();
+            let ty = self.ty()?;
+            let name = self.name("for the loop variable")?;
+            self.expect(Tok::In, "")?;
+            let iter = self.expr()?;
+            self.expect(Tok::RParen, "after the collection in `for (... in ...)`")?;
+            let body = self.block()?;
+            return Ok(Stmt::ForIn {
+                ty,
+                name,
+                iter,
+                body,
+                pos,
+            });
+        }
         let init = if self.peek() == &Tok::Semi {
             None
         } else {
@@ -557,28 +605,6 @@ impl Parser {
             step,
             body,
         })
-    }
-
-    /// `name (. name)* =` starts an assignment.
-    fn is_assignment(&self) -> bool {
-        let mut k = 1;
-        loop {
-            match (self.peek_at(k), self.peek_at(k + 1)) {
-                (Tok::Assign, _) => return true,
-                (Tok::Dot, Tok::Ident(_) | Tok::Int(_)) => k += 2,
-                _ => return false,
-            }
-        }
-    }
-
-    fn place(&mut self) -> PResult<Place> {
-        let pos = self.pos();
-        let name = self.name("to assign to")?;
-        let mut fields = Vec::new();
-        while self.eat(&Tok::Dot) {
-            fields.push(self.field_name()?);
-        }
-        Ok(Place { name, fields, pos })
     }
 
     fn if_stmt(&mut self) -> PResult<Stmt> {
@@ -714,17 +740,28 @@ impl Parser {
 
     fn postfix(&mut self) -> PResult<Expr> {
         let mut expr = self.primary()?;
-        while self.peek() == &Tok::Dot {
+        loop {
             let pos = self.pos();
-            self.advance();
-            let field = self.field_name()?;
-            expr = Expr::Field {
-                expr: Box::new(expr),
-                field,
-                pos,
-            };
+            if self.eat(&Tok::Dot) {
+                let field = self.field_name()?;
+                expr = Expr::Field {
+                    expr: Box::new(expr),
+                    field,
+                    pos,
+                };
+            } else if self.eat(&Tok::LBracket) {
+                let index = self.expr()?;
+                self.expect(Tok::RBracket, "to close the index")?;
+                expr = Expr::Index {
+                    expr: Box::new(expr),
+                    index: Box::new(index),
+                    zero: None,
+                    pos,
+                };
+            } else {
+                return Ok(expr);
+            }
         }
-        Ok(expr)
     }
 
     fn primary(&mut self) -> PResult<Expr> {
@@ -770,10 +807,63 @@ impl Parser {
                 self.expect(Tok::RParen, "to close the tuple")?;
                 return Ok(Expr::Tuple { items, pos });
             }
+            Tok::LBracket => {
+                self.advance();
+                let items = self.items(Tok::RBracket, "to close the list")?;
+                return Ok(Expr::List { items, pos });
+            }
+            Tok::LBrace => return self.set_or_dict(pos),
             _ => return Err(self.error("expected an expression".into())),
         };
         self.advance();
         Ok(expr)
+    }
+
+    /// Expressions separated by commas, up to `close` (a trailing comma is
+    /// fine).
+    fn items(&mut self, close: Tok, context: &str) -> PResult<Vec<Expr>> {
+        let mut items = Vec::new();
+        while !self.eat(&close) {
+            items.push(self.expr()?);
+            if !self.eat(&Tok::Comma) {
+                self.expect(close, context)?;
+                break;
+            }
+        }
+        Ok(items)
+    }
+
+    /// `{a, b}` is a set, `{k: v, ...}` a dict, and `{}` an empty dict
+    /// (or set, where the context wants one).
+    fn set_or_dict(&mut self, pos: Pos) -> PResult<Expr> {
+        self.expect(Tok::LBrace, "")?;
+        if self.eat(&Tok::RBrace) {
+            return Ok(Expr::Dict {
+                entries: Vec::new(),
+                pos,
+            });
+        }
+        let first = self.expr()?;
+        if !self.eat(&Tok::Colon) {
+            let mut items = vec![first];
+            if self.eat(&Tok::Comma) {
+                items.extend(self.items(Tok::RBrace, "to close the set")?);
+            } else {
+                self.expect(Tok::RBrace, "to close the set")?;
+            }
+            return Ok(Expr::Set { items, pos });
+        }
+        let mut entries = vec![(first, self.expr()?)];
+        while self.eat(&Tok::Comma) {
+            if self.peek() == &Tok::RBrace {
+                break;
+            }
+            let key = self.expr()?;
+            self.expect(Tok::Colon, "between the key and the value")?;
+            entries.push((key, self.expr()?));
+        }
+        self.expect(Tok::RBrace, "to close the dict")?;
+        Ok(Expr::Dict { entries, pos })
     }
 
     fn struct_lit(&mut self, name: String, pos: Pos) -> PResult<Expr> {
@@ -870,7 +960,7 @@ mod tests {
         else {
             panic!()
         };
-        assert_eq!(target.fields, ["x"]);
+        assert_eq!(target.path, [Step::Field("x".into())]);
         assert!(matches!(**left, Expr::Field { .. }));
     }
 
@@ -977,5 +1067,32 @@ mod tests {
 
         assert!(parse("func main() { try { } }").is_err());
         assert!(parse("func main() { int?? x; }").is_err());
+    }
+
+    #[test]
+    fn collection_types_literals_and_for_in() {
+        let stmts =
+            body("dict string list int d = {\"a\": [1, 2]}; set int s = {1, 2,}; d[\"a\"][0] = 3;");
+        let Stmt::Decl { ty, .. } = &stmts[0] else {
+            panic!("not a declaration: {stmts:?}")
+        };
+        assert_eq!(
+            *ty,
+            Type::Dict(
+                Box::new(Type::Str),
+                Box::new(Type::List(Box::new(Type::Int)))
+            )
+        );
+        assert!(
+            matches!(&stmts[1], Stmt::Decl { value: Some(Expr::Set { items, .. }), .. } if items.len() == 2)
+        );
+        let Stmt::Assign { target, .. } = &stmts[2] else {
+            panic!("not an assignment: {stmts:?}")
+        };
+        assert_eq!(target.path.len(), 2);
+
+        let stmts = body("for ((int, int) p in ps) { }");
+        assert!(matches!(&stmts[0], Stmt::ForIn { name, .. } if name == "p"));
+        assert!(parse("func main() { f() = 1; }").is_err());
     }
 }

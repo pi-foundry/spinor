@@ -25,7 +25,8 @@ error it finds, not only the first one.
 | ``undeclared variable `x` `` | Declare it with a type first: `int x = 3;`. |
 | ``` `x` is already declared in this block ``` | Use assignment `x = ...;`, or another name. |
 | ``` `f` takes 1 argument(s), got 2 ``` | Match the parameter list. |
-| ``unknown function `foo` `` | Define it; there are only six built-ins. |
+| ``unknown function `foo` `` | Define it; the built-ins are `print`, `sleep`, `chan`, `close`, `len`, `recv`, `append`, `has` and `delete`. |
+| ``expected a name for the variable, found `list` `` | `list`, `dict`, `set` and `in` are keywords now. Rename the variable. |
 | ``` `print` is a built-in function ``` | Choose another name for your function. |
 | ``` `len` needs a string or a channel ``` | `len` works on strings and channels only. |
 | ``` `recv` needs a channel ``` / `the second argument of recv must be a variable or field` | Write `recv(c, v)` with a channel and a declared variable or field of the element type. |
@@ -35,6 +36,12 @@ error it finds, not only the first one.
 | ``` `catch (...)` must be the last catch ``` | Move it below the typed catches. |
 | `an int is already caught above` | Remove the second catch for the same type. |
 | ``` `Error` is a built-in struct: `struct Error { string area; string msg; }` ``` | Use the built-in `Error`, or name your struct differently. |
+| ``cannot tell what this list holds; declare it first, as in `list int xs = [];` `` | `[]` and `{}` need a declared type. The same for an empty dict or set. |
+| ``` `dict float int`: a float cannot be a key; ... ``` | Keys and set elements are ints, chars, bools, strings, or tuples and structs of those. |
+| ``cannot index an int; `[...]` works on lists, dicts and strings`` | Only those can be indexed. A set has no index: use `has` or a loop. |
+| `a string cannot be changed in place; build a new one` | `s[i] = c` is not allowed. Build a new string. |
+| ``the loop variable `x` must be an int, the type the collection holds, not a string`` | Match the element type: `for (int x in xs)`. A dict gives its keys, a string its chars. |
+| ``the first argument of `delete` must be a variable, a field or an element`` | `delete` changes the collection in place, so give it something it can change. |
 | ``struct `S` contains itself`` | Structs are values. Use an optional field (`S? next;`), hold an id, or send messages instead. |
 | ``field `x` (chan int) needs a value`` | Set every `chan` field in a struct literal. |
 
@@ -46,6 +53,8 @@ Printed as `FILE.spn: runtime error at LINE:COL: message`.
 | --- | --- |
 | `uncaught exception: VALUE` | A `throw` that no `catch` took. Runtime errors below can be caught as an `Error` with area `"runtime"`. |
 | `nil cannot be cast to int` | A cast of a `T?` that held `nil`. It throws an `Error` with area `"nil"`. |
+| `index 5 is out of range for length 3` | A list or string index below 0 or past the end. |
+| `key "x" not found` | Assigning into a field of a missing dict entry (`d[k].x = 1`). Plain `d[k] = v` adds the key. |
 | `division by zero` | `/` or `%` by `0`. |
 | `integer overflow` | An `int` result outside 64 bits. |
 | `shift by N is out of range (0 to 63)` | A `<<` or `>>` by a negative amount or by 64 or more. |

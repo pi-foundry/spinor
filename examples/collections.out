@@ -1,0 +1,18 @@
+[30, 1, 2, 5] 4 38
+[30, 1, 2, 5, 7, 8] true false
+{"be": 2, "not": 1, "or": 1, "to": 2} 4 2 0
+be appears 2 times
+to appears 2 times
+false {"be": 2, "not": 1, "to": 2}
+{"a", "b", "c"} true 3
+{} 0
+[Point{x: 0, y: 0}, Point{x: 1, y: 20}]
+here {(0, 0): "origin", (1, 2): "here"}
+[[1, 2], [3, 4]] 4
+s
+p
+n
+e
+s true
+doubled [60, 2, 4, 10] mine [30, 1, 2, 5]
+runtime index 10 is out of range for length 4

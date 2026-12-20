@@ -41,7 +41,9 @@ fn a(ty: &Type) -> String {
 }
 
 /// Names of the built-in functions.
-pub const BUILTINS: &[&str] = &["print", "sleep", "chan", "close", "len", "recv"];
+pub const BUILTINS: &[&str] = &[
+    "print", "sleep", "chan", "close", "len", "recv", "append", "has", "delete",
+];
 
 /// The type of an expression: a value, or nothing (a call to a function
 /// with no return type).
@@ -171,7 +173,16 @@ impl Checker {
 
     fn known_type(&mut self, ty: &Type, pos: Pos) {
         match ty {
-            Type::Chan(elem) => self.known_type(elem, pos),
+            Type::Chan(elem) | Type::List(elem) => self.known_type(elem, pos),
+            Type::Set(elem) => {
+                self.known_type(elem, pos);
+                self.key_type(elem, ty, pos);
+            }
+            Type::Dict(key, value) => {
+                self.known_type(key, pos);
+                self.known_type(value, pos);
+                self.key_type(key, ty, pos);
+            }
             Type::Tuple(items) => {
                 for t in items {
                     self.known_type(t, pos);
@@ -190,6 +201,30 @@ impl Checker {
                 self.err(pos, format!("unknown type `{name}`"))
             }
             _ => {}
+        }
+    }
+
+    /// Report a set element or dict key type that cannot be sorted.
+    fn key_type(&mut self, key: &Type, whole: &Type, pos: Pos) {
+        if !self.is_key(key) {
+            self.err(
+                pos,
+                format!("`{whole}`: {} cannot be a key; keys and set elements are ints, chars, bools, strings, or tuples and structs of those", a(key)),
+            );
+        }
+    }
+
+    /// Whether values of this type can be dict keys or set elements: they
+    /// need an order, so no floats, channels, collections or optionals.
+    fn is_key(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Int | Type::Char | Type::Bool | Type::Str => true,
+            Type::Tuple(items) => items.iter().all(|t| self.is_key(t)),
+            Type::Struct(name) => self
+                .structs
+                .get(name)
+                .is_none_or(|fields| fields.iter().all(|(_, t)| self.is_key(t))),
+            _ => false,
         }
     }
 
@@ -222,6 +257,7 @@ impl Checker {
             Type::Chan(_) => false,
             Type::Tuple(items) => items.iter().all(|t| self.has_zero(t)),
             Type::Optional(_) | Type::Nil => true,
+            Type::List(_) | Type::Dict(..) | Type::Set(_) => true,
             // An unknown struct is reported elsewhere; don't add a second error.
             Type::Struct(name) => self
                 .structs
@@ -410,6 +446,40 @@ impl Checker {
                 self.loop_body(body, ret);
                 self.scopes.pop();
             }
+            Stmt::ForIn {
+                ty,
+                name,
+                iter,
+                body,
+                pos,
+            } => {
+                self.known_type(ty, *pos);
+                let elem = match self.value(iter, None) {
+                    Some(Type::List(t) | Type::Set(t)) => Some(*t),
+                    Some(Type::Dict(k, _)) => Some(*k),
+                    Some(Type::Str) => Some(Type::Char),
+                    Some(other) => {
+                        self.err(
+                            iter.pos(),
+                            format!("cannot loop over {}; `for (... in ...)` takes a list, a set, a dict or a string", a(&other)),
+                        );
+                        None
+                    }
+                    None => None,
+                };
+                if let Some(elem) = elem
+                    && elem != *ty
+                {
+                    self.err(
+                        *pos,
+                        format!("the loop variable `{name}` must be {}, the type the collection holds, not {}", a(&elem), a(ty)),
+                    );
+                }
+                self.scopes.push(HashMap::new());
+                self.define(name, ty.clone(), *pos);
+                self.loop_body(body, ret);
+                self.scopes.pop();
+            }
             Stmt::Throw { value, ty, pos } => match value {
                 Some(value) => {
                     *ty = self.value(value, None);
@@ -490,15 +560,98 @@ impl Checker {
     }
 
     /// The type of an assignment target.
-    fn place(&mut self, place: &Place) -> Option<Type> {
+    fn place(&mut self, place: &mut Place) -> Option<Type> {
         let Some(mut ty) = self.lookup(&place.name).cloned() else {
             self.err(place.pos, format!("undeclared variable `{}`", place.name));
             return None;
         };
-        for field in &place.fields {
-            ty = self.field_type(&ty, field, place.pos)?;
+        for step in &mut place.path {
+            ty = match step {
+                Step::Field(field) => self.field_type(&ty, field, place.pos)?,
+                Step::Index(_) if ty == Type::Str => {
+                    self.err(
+                        place.pos,
+                        "a string cannot be changed in place; build a new one",
+                    );
+                    return None;
+                }
+                Step::Index(index) => self.index_type(&ty, index, place.pos)?,
+            };
         }
         Some(ty)
+    }
+
+    /// The type of `base[index]`.
+    fn index_type(&mut self, base: &Type, index: &mut Expr, pos: Pos) -> Option<Type> {
+        match base {
+            Type::List(elem) => {
+                self.expect(index, &Type::Int);
+                Some((**elem).clone())
+            }
+            Type::Str => {
+                self.expect(index, &Type::Int);
+                Some(Type::Char)
+            }
+            Type::Dict(key, value) => {
+                self.expect(index, key);
+                Some((**value).clone())
+            }
+            Type::Optional(inner) => {
+                self.err(
+                    pos,
+                    format!(
+                        "this {base} may be nil: check it with `!= nil` first, or cast it with `({inner}) ...`"
+                    ),
+                );
+                None
+            }
+            Type::Set(_) => {
+                self.err(
+                    pos,
+                    "a set has no order, so it cannot be indexed; use `has(s, x)` or loop over it",
+                );
+                None
+            }
+            other => {
+                self.err(
+                    pos,
+                    format!(
+                        "cannot index {}; `[...]` works on lists, dicts and strings",
+                        a(other)
+                    ),
+                );
+                None
+            }
+        }
+    }
+
+    /// The element type of a list or set literal: from the context when it
+    /// gives one, else from the first item.
+    fn items_type(
+        &mut self,
+        items: &mut [Expr],
+        want: Option<&Type>,
+        kind: &str,
+        pos: Pos,
+    ) -> Option<Type> {
+        let elem = match want {
+            Some(t) => t.clone(),
+            None => {
+                let Some(first) = items.first_mut() else {
+                    self.err(
+                        pos,
+                        format!("cannot tell what this {kind} holds; declare it first, as in `{kind} int xs = {};`", if kind == "list" { "[]" } else { "{}" }),
+                    );
+                    return None;
+                };
+                self.value(first, None)?
+            }
+        };
+        let skip = usize::from(want.is_none());
+        for item in items.iter_mut().skip(skip) {
+            self.expect(item, &elem);
+        }
+        Some(elem)
     }
 
     fn field_type(&mut self, ty: &Type, field: &str, pos: Pos) -> Option<Type> {
@@ -674,6 +827,72 @@ impl Checker {
                     Type::Tuple(types)
                 }
             },
+            Expr::List { items, pos } => {
+                let want = match hint.map(plain) {
+                    Some(Type::List(t)) => Some(&**t),
+                    _ => None,
+                };
+                Type::List(Box::new(self.items_type(items, want, "list", *pos)?))
+            }
+            Expr::Set { items, pos } => {
+                let want = match hint.map(plain) {
+                    Some(Type::Set(t)) => Some(&**t),
+                    _ => None,
+                };
+                let elem = self.items_type(items, want, "set", *pos)?;
+                if want.is_none() && !self.is_key(&elem) {
+                    self.err(*pos, format!("{} cannot be a set element; set elements are ints, chars, bools, strings, or tuples and structs of those", a(&elem)));
+                }
+                Type::Set(Box::new(elem))
+            }
+            Expr::Dict { entries, pos } => match hint.map(plain) {
+                // `{}` where a set is wanted is the empty set.
+                Some(t @ Type::Set(_)) if entries.is_empty() => {
+                    let t = t.clone();
+                    *expr = Expr::Set {
+                        items: Vec::new(),
+                        pos: *pos,
+                    };
+                    t
+                }
+                Some(Type::Dict(key, value)) => {
+                    let (key, value) = ((**key).clone(), (**value).clone());
+                    for (k, v) in entries.iter_mut() {
+                        self.expect(k, &key);
+                        self.expect(v, &value);
+                    }
+                    Type::Dict(Box::new(key), Box::new(value))
+                }
+                _ => {
+                    let Some((k0, v0)) = entries.first_mut() else {
+                        self.err(*pos, "cannot tell what this dict holds; declare it first, as in `dict string int d = {};`");
+                        return None;
+                    };
+                    let key = self.value(k0, None)?;
+                    let value = self.value(v0, None)?;
+                    for (k, v) in entries.iter_mut().skip(1) {
+                        self.expect(k, &key);
+                        self.expect(v, &value);
+                    }
+                    if !self.is_key(&key) {
+                        self.err(*pos, format!("{} cannot be a dict key; keys are ints, chars, bools, strings, or tuples and structs of those", a(&key)));
+                    }
+                    Type::Dict(Box::new(key), Box::new(value))
+                }
+            },
+            Expr::Index {
+                expr: base,
+                index,
+                zero,
+                pos,
+            } => {
+                let base_ty = self.value(base, None)?;
+                let t = self.index_type(&base_ty, index, *pos)?;
+                if matches!(base_ty, Type::Dict(..)) && self.has_zero(&t) {
+                    *zero = Some(t.clone());
+                }
+                t
+            }
             Expr::Cast { to, expr, pos } => {
                 let from = self.value(expr, None)?;
                 if !cast_allowed(&from, to) {
@@ -744,9 +963,9 @@ impl Checker {
                     }
                     BinaryOp::Add => {
                         let l = self.value(left, None)?;
-                        if l == Type::Str {
-                            self.expect(right, &Type::Str);
-                            Type::Str
+                        if l == Type::Str || matches!(l, Type::List(_)) {
+                            self.expect(right, &l);
+                            l
                         } else {
                             let r = self.value(right, None)?;
                             self.arith(left, l, right, r, *op, pos)?
@@ -901,10 +1120,16 @@ impl Checker {
             "len" => {
                 if self.arity(call, 1) {
                     match self.value(&mut call.args[0], None) {
-                        Some(Type::Str | Type::Chan(_)) | None => {}
+                        Some(
+                            Type::Str | Type::Chan(_) | Type::List(_) | Type::Dict(..) | Type::Set(_),
+                        )
+                        | None => {}
                         Some(other) => self.err(
                             call.pos,
-                            format!("`len` needs a string or a channel, found {}", a(&other)),
+                            format!(
+                                "`len` needs a string, a list, a dict, a set or a channel, found {}",
+                                a(&other)
+                            ),
                         ),
                     }
                 }
@@ -936,6 +1161,82 @@ impl Checker {
                 }
                 Some(Ty::Of(Type::Bool))
             }
+            "append" => {
+                // `xs = append(xs, x)`: a new list (or set) with `x` added.
+                if !self.arity(call, 2) {
+                    return None;
+                }
+                let t = self.value(&mut call.args[0], hint)?;
+                match &t {
+                    Type::List(elem) | Type::Set(elem) => {
+                        let elem = (**elem).clone();
+                        self.expect(&mut call.args[1], &elem);
+                    }
+                    other => {
+                        self.err(
+                            call.pos,
+                            format!("`append` needs a list or a set, found {}", a(other)),
+                        );
+                        return None;
+                    }
+                }
+                Some(Ty::Of(t))
+            }
+            "has" => {
+                // `has(xs, x)`: whether a list or set holds `x`, a dict has
+                // the key `x`, or a string contains the string `x`.
+                if self.arity(call, 2) {
+                    match self.value(&mut call.args[0], None) {
+                        Some(Type::List(t) | Type::Set(t) | Type::Dict(t, _)) => {
+                            self.expect(&mut call.args[1], &t)
+                        }
+                        Some(Type::Str) => self.expect(&mut call.args[1], &Type::Str),
+                        Some(other) => self.err(
+                            call.pos,
+                            format!(
+                                "`has` needs a list, a set, a dict or a string, found {}",
+                                a(&other)
+                            ),
+                        ),
+                        None => {}
+                    }
+                }
+                Some(Ty::Of(Type::Bool))
+            }
+            "delete" => {
+                // `delete(d, k)`: remove a dict key, a set element, or a
+                // list element by its index, in place.
+                if self.arity(call, 2) {
+                    let Some(mut place) = as_place(&call.args[0]) else {
+                        self.err(
+                            call.args[0].pos(),
+                            "the first argument of `delete` must be a variable, a field or an element",
+                        );
+                        return Some(Ty::Void);
+                    };
+                    let want = match self.place(&mut place) {
+                        Some(Type::Dict(k, _) | Type::Set(k)) => Some(*k),
+                        Some(Type::List(_)) => Some(Type::Int),
+                        Some(other) => {
+                            self.err(
+                                call.pos,
+                                format!(
+                                    "`delete` needs a dict, a set or a list, found {}",
+                                    a(&other)
+                                ),
+                            );
+                            None
+                        }
+                        None => None,
+                    };
+                    if let Some(want) = want {
+                        self.expect(&mut call.args[1], &want);
+                    }
+                    // Keep any casts the checker put in the place's indexes.
+                    self.value(&mut call.args[0], None);
+                }
+                Some(Ty::Void)
+            }
             name => {
                 let Some(sig) = self.funcs.get(name) else {
                     let msg = format!("unknown function `{name}`");
@@ -954,25 +1255,14 @@ impl Checker {
     }
 }
 
-/// `v` or `v.f.g` as an assignment target, if the expression is one.
-pub fn as_place(expr: &Expr) -> Option<Place> {
-    match expr {
-        Expr::Var { name, pos } => Some(Place {
-            name: name.clone(),
-            fields: Vec::new(),
-            pos: *pos,
-        }),
-        Expr::Field { expr, field, .. } => {
-            let mut place = as_place(expr)?;
-            place.fields.push(field.clone());
-            Some(place)
-        }
-        _ => None,
+/// An optional type's plain type; any other type as it is.
+fn plain(t: &Type) -> &Type {
+    match t {
+        Type::Optional(inner) => inner,
+        other => other,
     }
 }
 
-/// Go's "terminating statement": the last statement returns on every path.
-/// A `while (true)` counts, because Spine has no `break`.
 fn is_number(t: &Type) -> bool {
     matches!(t, Type::Int | Type::Float | Type::Char)
 }
@@ -1030,6 +1320,8 @@ fn cast_in_place(expr: &mut Expr, to: Type) {
     };
 }
 
+/// Go's "terminating statement": the last statement returns (or throws)
+/// on every path.
 fn terminates(stmts: &[Stmt]) -> bool {
     match stmts.last() {
         Some(Stmt::Return { .. } | Stmt::Throw { .. }) => true,
@@ -1417,6 +1709,60 @@ mod tests {
         assert_eq!(
             errors("struct P { int x; } func main() { P? p; print(p.x); return; }"),
             vec!["this P? may be nil: check it with `!= nil` first, or cast it with `(P) ...`"]
+        );
+    }
+
+    #[test]
+    fn lists_dicts_and_sets() {
+        let good = r#"
+            struct P { int x; }
+            struct Tree { int v; list Tree kids; }
+            func main() {
+                list int xs = [1, 2];
+                xs = append(xs, 3);
+                xs[0] = xs[1] + len(xs);
+                list float fs = [1, 2.5];
+                dict string int d = {};
+                d["a"] = d["b"] + 1;
+                delete(d, "a");
+                set (int, int) s = {};
+                s = append(s, (1, 2));
+                list P ps = [P{x: 1}];
+                ps[0].x = 2;
+                for (int x in xs) { if (has(s, (x, x))) { break; } }
+                for (char c in "abc") { continue; }
+                for (string k in d) { print(k, d[k]); }
+                print(xs + [4], fs, has("spine", "pi"), Tree{v: 1});
+                return;
+            }"#;
+        assert_eq!(errors(good), Vec::<String>::new());
+        assert_eq!(
+            errors("func main() { print([]); return; }"),
+            vec!["cannot tell what this list holds; declare it first, as in `list int xs = [];`"]
+        );
+        assert_eq!(
+            errors("func main() { dict float int d; return; }"),
+            vec![
+                "`dict float int`: a float cannot be a key; keys and set elements are ints, chars, bools, strings, or tuples and structs of those"
+            ]
+        );
+        assert_eq!(
+            errors("func main() { string s = \"ab\"; s[0] = 'x'; return; }"),
+            vec!["a string cannot be changed in place; build a new one"]
+        );
+        assert_eq!(
+            errors("func main() { list int xs; for (string x in xs) { } return; }"),
+            vec![
+                "the loop variable `x` must be an int, the type the collection holds, not a string"
+            ]
+        );
+        assert_eq!(
+            errors("func main() { set int s; print(s[0]); return; }"),
+            vec!["a set has no order, so it cannot be indexed; use `has(s, x)` or loop over it"]
+        );
+        assert_eq!(
+            errors("func main() { delete([1], 0); return; }"),
+            vec!["the first argument of `delete` must be a variable, a field or an element"]
         );
     }
 }

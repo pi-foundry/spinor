@@ -27,6 +27,12 @@ pub enum Type {
     Optional(Box<Type>),
     /// The type of `nil`, whose only value is `nil`.
     Nil,
+    /// `list T`: a growable list, indexed from 0.
+    List(Box<Type>),
+    /// `dict K V`: keys to values. Keys come out in sorted order.
+    Dict(Box<Type>, Box<Type>),
+    /// `set T`: values without repeats, in sorted order.
+    Set(Box<Type>),
 }
 
 impl fmt::Display for Type {
@@ -41,6 +47,9 @@ impl fmt::Display for Type {
             Type::Struct(name) => f.write_str(name),
             Type::Optional(inner) => write!(f, "{inner}?"),
             Type::Nil => f.write_str("nil"),
+            Type::List(elem) => write!(f, "list {elem}"),
+            Type::Dict(key, value) => write!(f, "dict {key} {value}"),
+            Type::Set(elem) => write!(f, "set {elem}"),
             Type::Tuple(items) => {
                 f.write_str("(")?;
                 for (i, t) in items.iter().enumerate() {
@@ -80,12 +89,20 @@ pub struct Function {
     pub pos: Pos,
 }
 
-/// Something that can be assigned to: `x`, `p.x`, `line.start.x`, `t.0`.
+/// Something that can be assigned to: `x`, `p.x`, `line.start.x`, `t.0`,
+/// `xs[i]`, `d[k].count`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     pub name: String,
-    pub fields: Vec<String>,
+    pub path: Vec<Step>,
     pub pos: Pos,
+}
+
+/// One step into a value: a field (or tuple part), or an index.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    Field(String),
+    Index(Expr),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -125,6 +142,15 @@ pub enum Stmt {
         cond: Option<Expr>,
         step: Option<Box<Stmt>>,
         body: Vec<Stmt>,
+    },
+    /// `for (int x in xs) { ... }`: over a list, a set, a dict's keys or
+    /// a string's characters.
+    ForIn {
+        ty: Type,
+        name: String,
+        iter: Expr,
+        body: Vec<Stmt>,
+        pos: Pos,
     },
     Break {
         pos: Pos,
@@ -286,6 +312,30 @@ pub enum Expr {
         items: Vec<Expr>,
         pos: Pos,
     },
+    /// `[1, 2, 3]`. The checker fills in the element type.
+    List {
+        items: Vec<Expr>,
+        pos: Pos,
+    },
+    /// `{"a", "b"}`, or `{}` where a set is wanted.
+    Set {
+        items: Vec<Expr>,
+        pos: Pos,
+    },
+    /// `{"a": 1, "b": 2}`. The parser reads `{}` as an empty dict; where a
+    /// set is wanted, the checker turns it into an empty set.
+    Dict {
+        entries: Vec<(Expr, Expr)>,
+        pos: Pos,
+    },
+    /// `xs[i]`, `d[k]`, `s[i]`. The checker fills in `zero`, the value a
+    /// dict gives for a missing key.
+    Index {
+        expr: Box<Expr>,
+        index: Box<Expr>,
+        zero: Option<Type>,
+        pos: Pos,
+    },
     /// `(float) n`. The checker also adds casts where C converts on its
     /// own: an int used as a float, a char used as an int.
     Cast {
@@ -305,7 +355,11 @@ impl Expr {
             | Expr::Recv { pos, .. }
             | Expr::Binary { pos, .. }
             | Expr::Cast { pos, .. }
-            | Expr::Tuple { pos, .. } => *pos,
+            | Expr::Tuple { pos, .. }
+            | Expr::List { pos, .. }
+            | Expr::Set { pos, .. }
+            | Expr::Dict { pos, .. }
+            | Expr::Index { pos, .. } => *pos,
             Expr::Call(call) => call.pos,
             Expr::Int(_, pos)
             | Expr::Float(_, pos)
@@ -314,5 +368,28 @@ impl Expr {
             | Expr::Bool(_, pos)
             | Expr::Nil(pos) => *pos,
         }
+    }
+}
+
+/// `v`, `v.f.g` or `xs[i].f` as an assignment target, if the expression is
+/// one.
+pub fn as_place(expr: &Expr) -> Option<Place> {
+    match expr {
+        Expr::Var { name, pos } => Some(Place {
+            name: name.clone(),
+            path: Vec::new(),
+            pos: *pos,
+        }),
+        Expr::Field { expr, field, .. } => {
+            let mut place = as_place(expr)?;
+            place.path.push(Step::Field(field.clone()));
+            Some(place)
+        }
+        Expr::Index { expr, index, .. } => {
+            let mut place = as_place(expr)?;
+            place.path.push(Step::Index((**index).clone()));
+            Some(place)
+        }
+        _ => None,
     }
 }
