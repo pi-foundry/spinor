@@ -60,6 +60,7 @@ pub fn check(program: &mut Program) -> Result<(), Vec<CheckError>> {
         funcs: HashMap::new(),
         scopes: Vec::new(),
         errors: Vec::new(),
+        loops: 0,
     };
     c.declare(program);
     for f in &mut program.functions {
@@ -80,6 +81,8 @@ struct Checker {
     funcs: HashMap<String, Sig>,
     scopes: Vec<HashMap<String, Type>>,
     errors: Vec<CheckError>,
+    /// How many loops enclose the statement being checked.
+    loops: usize,
 }
 
 impl Checker {
@@ -203,6 +206,7 @@ impl Checker {
 
     fn function(&mut self, f: &mut Function) {
         self.scopes = vec![HashMap::new()];
+        self.loops = 0;
         for p in &f.params {
             self.define(&p.name, p.ty.clone(), f.pos);
         }
@@ -222,6 +226,12 @@ impl Checker {
             };
             self.err(f.pos, msg);
         }
+    }
+
+    fn loop_body(&mut self, body: &mut [Stmt], ret: &Option<Type>) {
+        self.loops += 1;
+        self.block(body, ret);
+        self.loops -= 1;
     }
 
     fn block(&mut self, stmts: &mut [Stmt], ret: &Option<Type>) {
@@ -268,8 +278,35 @@ impl Checker {
             }
             Stmt::While { cond, body } => {
                 self.expect(cond, &Type::Bool);
-                self.block(body, ret);
+                self.loop_body(body, ret);
             }
+            Stmt::For {
+                init,
+                cond,
+                step,
+                body,
+            } => {
+                // The loop's own scope holds a variable declared in `init`.
+                self.scopes.push(HashMap::new());
+                if let Some(init) = init {
+                    self.stmt(init, ret);
+                }
+                if let Some(cond) = cond {
+                    self.expect(cond, &Type::Bool);
+                }
+                if let Some(step) = step {
+                    self.stmt(step, ret);
+                }
+                self.loop_body(body, ret);
+                self.scopes.pop();
+            }
+            Stmt::Break { pos } if self.loops == 0 => {
+                self.err(*pos, "`break` is only allowed inside a loop");
+            }
+            Stmt::Continue { pos } if self.loops == 0 => {
+                self.err(*pos, "`continue` is only allowed inside a loop");
+            }
+            Stmt::Break { .. } | Stmt::Continue { .. } => {}
             Stmt::Return { value, pos } => match (value, ret) {
                 (None, None) => {}
                 (Some(v), Some(t)) => self.expect(v, t),
@@ -600,12 +637,32 @@ fn terminates(stmts: &[Stmt]) -> bool {
             otherwise: Some(otherwise),
             ..
         }) => terminates(then) && terminates(otherwise),
+        // A loop that never ends on its own only ends through `return`,
+        // unless a `break` leaves it.
         Some(Stmt::While {
             cond: Expr::Bool(true, _),
+            body,
+        }) => !breaks(body),
+        Some(Stmt::For {
+            cond: None | Some(Expr::Bool(true, _)),
+            body,
             ..
-        }) => true,
+        }) => !breaks(body),
         _ => false,
     }
+}
+
+/// Whether a `break` in `stmts` leaves the loop these statements belong to
+/// (a `break` inside a nested loop leaves only that loop).
+fn breaks(stmts: &[Stmt]) -> bool {
+    stmts.iter().any(|stmt| match stmt {
+        Stmt::Break { .. } => true,
+        Stmt::Block(inner) => breaks(inner),
+        Stmt::If {
+            then, otherwise, ..
+        } => breaks(then) || otherwise.as_deref().is_some_and(breaks),
+        _ => false,
+    })
 }
 
 #[cfg(test)]
@@ -750,5 +807,64 @@ mod tests {
             panic!()
         };
         assert_eq!(elem, &Some(Type::Str));
+    }
+
+    #[test]
+    fn for_loops_break_and_continue() {
+        let good = r#"
+            func main() {
+                for (int i = 0; i < 3; i = i + 1) {
+                    if (i == 1) { continue; }
+                    while (true) { break; }
+                }
+                int n = 0;
+                for (; n < 2; ) { n = n + 1; }
+                for (n = 0; ; print(n)) { break; }
+                return;
+            }"#;
+        assert_eq!(errors(good), Vec::<String>::new());
+        assert_eq!(
+            errors("func main() { break; return; }"),
+            vec!["`break` is only allowed inside a loop"]
+        );
+        assert_eq!(
+            errors("func f() { continue; return; } func main() { return; }"),
+            vec!["`continue` is only allowed inside a loop"]
+        );
+        // The loop variable belongs to the loop.
+        assert_eq!(
+            errors("func main() { for (int i = 0; i < 2; i = i + 1) {} print(i); return; }"),
+            vec!["undeclared variable `i`"]
+        );
+        assert_eq!(
+            errors("func main() { for (int i = 0; i; i = i + 1) {} return; }"),
+            vec!["expected a bool, found an int"]
+        );
+    }
+
+    #[test]
+    fn endless_loops_count_as_an_ending_unless_they_break() {
+        assert_eq!(
+            errors("func f() int { for (;;) { } } func main() { return; }"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            errors("func f() int { while (true) { return 1; } } func main() { return; }"),
+            Vec::<String>::new()
+        );
+        let msg = "function `f` must end with `return` (an int) on every path";
+        assert_eq!(
+            errors("func f() int { while (true) { break; } } func main() { return; }"),
+            vec![msg]
+        );
+        assert_eq!(
+            errors("func f() int { for (;;) { if (true) { break; } } } func main() { return; }"),
+            vec![msg]
+        );
+        // A `break` in a nested loop leaves only that loop.
+        assert_eq!(
+            errors("func f() int { for (;;) { while (true) { break; } } } func main() { return; }"),
+            Vec::<String>::new()
+        );
     }
 }

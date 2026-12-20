@@ -15,8 +15,8 @@ Go-style functions and Go-style concurrency. A program is one `.spn` file.
 goroutine). Spins talk over channels.
 
 It is deliberately small. If a feature is not on this page, Spine does not
-have it. Do not invent arrays, maps, `for`, `break`, `continue`, `select`,
-pointers, imports, generics, methods or closures.
+have it. Do not invent arrays, maps, `switch`, `++`, `select`, pointers,
+imports, generics, methods or closures.
 
 ## Run a program
 
@@ -97,8 +97,8 @@ func greet(who string) { print("hi", who); return; }
 
 Every path through a function must end in `return` (with a value when the
 function has a result type, a bare `return;` when it has none). An
-`if` with an `else` counts when both sides return. A `while (true)` loop
-counts as an ending. A function may be called before its definition.
+`if` with an `else` counts when both sides return. A `while (true)` or
+`for (;;)` loop counts as an ending, unless a `break` leaves it. A function may be called before its definition.
 Recursion is fine.
 
 **Variables.** C-style declarations, always inside a function:
@@ -126,6 +126,8 @@ copy of a channel value is the same channel.
 x = expr;                    // assign to a variable or field
 if (cond) { ... } else if (cond) { ... } else { ... }
 while (cond) { ... }
+for (int i = 0; i < n; i = i + 1) { ... }   // C-style; any part may be empty
+break; / continue;           // inside a loop; continue runs the step
 return; / return expr;
 { ... }                      // nested block
 spin f(args);                // start f as a spin
@@ -134,7 +136,9 @@ c <- v;                      // send
 f(args);                     // call, result ignored
 ```
 
-Braces are required after `if`, `else` and `while`. Conditions must be
+Braces are required after `if`, `else`, `while` and `for`. A variable
+declared in a `for` header belongs to the loop. There is no `++`: write
+`i = i + 1`. Conditions must be
 `bool` (no integers as conditions).
 
 **Expressions**, lowest precedence first: `||`, `&&`, `== !=`,
@@ -186,7 +190,7 @@ You cannot define a function named like a built-in.
   same output every time (for tests and examples), or make the order
   explicit with channels.
 - Long loops are fine: Spine lets other spins run at the end of each
-  `while` iteration once a spin has used about 10 ms.
+  `while` or `for` iteration once a spin has used about 10 ms.
 
 ## Runtime errors
 

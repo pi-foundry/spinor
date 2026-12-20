@@ -103,6 +103,8 @@ struct Interp(Arc<Inner>);
 enum Flow {
     Normal,
     Return(Value),
+    Break,
+    Continue,
 }
 
 type Scope = HashMap<String, Value>;
@@ -202,8 +204,9 @@ impl Interp {
         match self.stmts(&f.body, &mut scopes)? {
             Flow::Return(v) => Ok(v),
             // The checker requires `return;`; a function with no return
-            // type returns this placeholder, which is never used.
-            Flow::Normal => Ok(Value::Bool(false)),
+            // type returns this placeholder, which is never used. The
+            // checker also keeps `break` and `continue` inside loops.
+            Flow::Normal | Flow::Break | Flow::Continue => Ok(Value::Bool(false)),
         }
     }
 
@@ -280,8 +283,9 @@ impl Interp {
 
     fn stmts(&self, stmts: &[Stmt], scopes: &mut Vec<Scope>) -> Result<Flow, RuntimeError> {
         for stmt in stmts {
-            if let Flow::Return(v) = self.stmt(stmt, scopes)? {
-                return Ok(Flow::Return(v));
+            match self.stmt(stmt, scopes)? {
+                Flow::Normal => {}
+                other => return Ok(other),
             }
         }
         Ok(Flow::Normal)
@@ -344,13 +348,34 @@ impl Interp {
             }
             Stmt::While { cond, body } => {
                 while self.condition(cond, scopes)? {
-                    if let Flow::Return(v) = self.block(body, scopes)? {
-                        return Ok(Flow::Return(v));
+                    match self.block(body, scopes)? {
+                        Flow::Return(v) => return Ok(Flow::Return(v)),
+                        Flow::Break => break,
+                        Flow::Normal | Flow::Continue => {}
                     }
                     // A safe point: a busy loop cannot hold a worker forever.
                     spinor::maybe_yield();
                 }
             }
+            Stmt::For {
+                init,
+                cond,
+                step,
+                body,
+            } => {
+                scopes.push(Scope::new());
+                let result = self.for_loop(
+                    init.as_deref(),
+                    cond.as_ref(),
+                    step.as_deref(),
+                    body,
+                    scopes,
+                );
+                scopes.pop();
+                return result;
+            }
+            Stmt::Break { .. } => return Ok(Flow::Break),
+            Stmt::Continue { .. } => return Ok(Flow::Continue),
             Stmt::Return { value, .. } => {
                 let value = match value {
                     Some(e) => self.expr(e, scopes)?,
@@ -407,6 +432,37 @@ impl Interp {
                 self.expr(expr, scopes)?;
             }
             Stmt::Block(stmts) => return self.block(stmts, scopes),
+        }
+        Ok(Flow::Normal)
+    }
+
+    /// The body of a `for`, inside the loop's own scope.
+    fn for_loop(
+        &self,
+        init: Option<&Stmt>,
+        cond: Option<&Expr>,
+        step: Option<&Stmt>,
+        body: &[Stmt],
+        scopes: &mut Vec<Scope>,
+    ) -> Result<Flow, RuntimeError> {
+        if let Some(init) = init {
+            self.stmt(init, scopes)?;
+        }
+        loop {
+            if let Some(cond) = cond
+                && !self.condition(cond, scopes)?
+            {
+                break;
+            }
+            match self.block(body, scopes)? {
+                Flow::Return(v) => return Ok(Flow::Return(v)),
+                Flow::Break => break,
+                Flow::Normal | Flow::Continue => {}
+            }
+            if let Some(step) = step {
+                self.stmt(step, scopes)?;
+            }
+            spinor::maybe_yield();
         }
         Ok(Flow::Normal)
     }

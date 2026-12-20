@@ -89,6 +89,21 @@ pub enum Stmt {
         cond: Expr,
         body: Vec<Stmt>,
     },
+    /// `for (init; cond; step) { ... }`. Each part may be left out; no
+    /// condition means "forever". A variable declared in `init` belongs to
+    /// the loop.
+    For {
+        init: Option<Box<Stmt>>,
+        cond: Option<Expr>,
+        step: Option<Box<Stmt>>,
+        body: Vec<Stmt>,
+    },
+    Break {
+        pos: Pos,
+    },
+    Continue {
+        pos: Pos,
+    },
     Return {
         value: Option<Expr>,
         pos: Pos,

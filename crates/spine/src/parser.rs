@@ -8,11 +8,13 @@
 //! function = "func" name "(" (name type ("," name type)*)? ")" type? block
 //! type     = "int" | "bool" | "string" | "chan" type | Name
 //! block    = "{" stmt* "}"
-//! stmt     = type name ("=" expr)? ";" | place "=" expr ";"
+//! stmt     = simple ";"
 //!          | "if" "(" expr ")" block ("else" (block | if))?
 //!          | "while" "(" expr ")" block | "return" expr? ";"
+//!          | "for" "(" simple? ";" expr? ";" simple? ")" block
+//!          | "break" ";" | "continue" ";"
 //!          | "spin" call ";" | "yield" ";" | block
-//!          | expr "<-" expr ";" | expr ";"
+//! simple   = type name ("=" expr)? | place "=" expr | expr "<-" expr | expr
 //! place    = name ("." name)*
 //! expr     = or;  or = and ("||" and)*;  and = eq ("&&" eq)*
 //! eq       = cmp (("==" | "!=") cmp)*;  cmp = sum (("<" | "<=" | ">" | ">=") sum)*
@@ -258,30 +260,7 @@ impl Parser {
 
     fn stmt(&mut self) -> PResult<Stmt> {
         let pos = self.pos();
-        if self.at_type() {
-            let ty = self.ty()?;
-            let name = self.name("for the variable")?;
-            let value = if self.eat(&Tok::Assign) {
-                Some(self.expr()?)
-            } else {
-                None
-            };
-            self.expect(Tok::Semi, "after the declaration")?;
-            return Ok(Stmt::Decl {
-                ty,
-                name,
-                value,
-                pos,
-            });
-        }
         match self.peek().clone() {
-            Tok::Ident(_) if self.is_assignment() => {
-                let target = self.place()?;
-                self.expect(Tok::Assign, "in the assignment")?;
-                let value = self.expr()?;
-                self.expect(Tok::Semi, "after the assignment")?;
-                Ok(Stmt::Assign { target, value, pos })
-            }
             Tok::If => self.if_stmt(),
             Tok::While => {
                 self.advance();
@@ -290,6 +269,17 @@ impl Parser {
                 self.expect(Tok::RParen, "after the condition")?;
                 let body = self.block()?;
                 Ok(Stmt::While { cond, body })
+            }
+            Tok::For => self.for_stmt(),
+            Tok::Break => {
+                self.advance();
+                self.expect(Tok::Semi, "after `break`")?;
+                Ok(Stmt::Break { pos })
+            }
+            Tok::Continue => {
+                self.advance();
+                self.expect(Tok::Semi, "after `continue`")?;
+                Ok(Stmt::Continue { pos })
             }
             Tok::Return => {
                 self.advance();
@@ -321,22 +311,94 @@ impl Parser {
             }
             Tok::LBrace => Ok(Stmt::Block(self.block()?)),
             _ => {
-                let expr = self.expr()?;
-                if self.peek() == &Tok::Arrow {
-                    let arrow = self.pos();
-                    self.advance();
-                    let value = self.expr()?;
-                    self.expect(Tok::Semi, "after the send")?;
-                    return Ok(Stmt::Send {
-                        chan: expr,
-                        value,
-                        pos: arrow,
-                    });
-                }
-                self.expect(Tok::Semi, "after the expression")?;
-                Ok(Stmt::Expr(expr))
+                let stmt = self.simple_stmt()?;
+                let context = match stmt {
+                    Stmt::Decl { .. } => "after the declaration",
+                    Stmt::Assign { .. } => "after the assignment",
+                    Stmt::Send { .. } => "after the send",
+                    _ => "after the expression",
+                };
+                self.expect(Tok::Semi, context)?;
+                Ok(stmt)
             }
         }
+    }
+
+    /// A declaration, an assignment, a send or an expression, without the
+    /// `;`. These are also the parts of a `for` header.
+    fn simple_stmt(&mut self) -> PResult<Stmt> {
+        let pos = self.pos();
+        if self.at_type() {
+            let ty = self.ty()?;
+            let name = self.name("for the variable")?;
+            let value = if self.eat(&Tok::Assign) {
+                Some(self.expr()?)
+            } else {
+                None
+            };
+            return Ok(Stmt::Decl {
+                ty,
+                name,
+                value,
+                pos,
+            });
+        }
+        if matches!(self.peek(), Tok::Ident(_)) && self.is_assignment() {
+            let target = self.place()?;
+            self.expect(Tok::Assign, "in the assignment")?;
+            let value = self.expr()?;
+            return Ok(Stmt::Assign { target, value, pos });
+        }
+        let expr = self.expr()?;
+        if self.peek() == &Tok::Arrow {
+            let arrow = self.pos();
+            self.advance();
+            let value = self.expr()?;
+            return Ok(Stmt::Send {
+                chan: expr,
+                value,
+                pos: arrow,
+            });
+        }
+        Ok(Stmt::Expr(expr))
+    }
+
+    /// `for (init; cond; step) { ... }`, with each part optional.
+    fn for_stmt(&mut self) -> PResult<Stmt> {
+        self.expect(Tok::For, "")?;
+        self.expect(Tok::LParen, "after `for`")?;
+        let init = if self.peek() == &Tok::Semi {
+            None
+        } else {
+            Some(Box::new(self.simple_stmt()?))
+        };
+        self.expect(Tok::Semi, "after the first part of `for`")?;
+        let cond = if self.peek() == &Tok::Semi {
+            None
+        } else {
+            Some(self.expr()?)
+        };
+        self.expect(Tok::Semi, "after the condition of `for`")?;
+        let step = if self.peek() == &Tok::RParen {
+            None
+        } else {
+            let stmt = self.simple_stmt()?;
+            if let Stmt::Decl { pos, .. } = stmt {
+                return Err(ParseError {
+                    msg: "the last part of `for` cannot declare a variable".into(),
+                    pos,
+                });
+            }
+            Some(Box::new(stmt))
+        };
+        self.expect(Tok::RParen, "after the `for` header")?;
+        let body = self.block()?;
+        Ok(Stmt::For {
+            init,
+            cond,
+            step,
+            body,
+        })
     }
 
     /// `name (. name)* =` starts an assignment.
@@ -665,5 +727,38 @@ mod tests {
         assert!(err.msg.contains("function call after `spin`"), "{err}");
         assert!(parse("func main() { print(1) }").is_err());
         assert!(parse("let x = 1;").is_err());
+    }
+
+    #[test]
+    fn for_headers_with_and_without_parts() {
+        let stmts = body("for (int i = 0; i < 3; i = i + 1) { break; } for (;;) { continue; }");
+        let Stmt::For {
+            init: Some(init),
+            cond: Some(_),
+            step: Some(step),
+            body,
+        } = &stmts[0]
+        else {
+            panic!("{:?}", stmts[0]);
+        };
+        assert!(matches!(**init, Stmt::Decl { .. }));
+        assert!(matches!(**step, Stmt::Assign { .. }));
+        assert!(matches!(body[0], Stmt::Break { .. }));
+        assert!(matches!(
+            &stmts[1],
+            Stmt::For {
+                init: None,
+                cond: None,
+                step: None,
+                ..
+            }
+        ));
+        let err = parse("func main() { for (;; int j = 0) {} }").unwrap_err();
+        assert_eq!(err.msg, "the last part of `for` cannot declare a variable");
+        let err = parse("func main() { for (int i = 0) {} }").unwrap_err();
+        assert_eq!(
+            err.msg,
+            "expected `;` after the first part of `for`, found `)`"
+        );
     }
 }

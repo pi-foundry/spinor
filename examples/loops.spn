@@ -1,0 +1,48 @@
+// C-style `for` loops with `break` and `continue`.
+// Each part of the header may be left out: `for (;;)` loops forever.
+
+func is_prime(n int) bool {
+    if (n < 2) {
+        return false;
+    }
+    for (int d = 2; d * d <= n; d = d + 1) {
+        if (n % d == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+func main() {
+    // Primes below 30, skipping even numbers with `continue`.
+    string line = "primes:";
+    for (int n = 2; n < 30; n = n + 1) {
+        if (n > 2 && n % 2 == 0) {
+            continue;
+        }
+        if (is_prime(n)) {
+            print(line, n);
+        }
+    }
+
+    // The first power of 3 above 1000, found with `break`.
+    int p = 1;
+    for (;;) {
+        p = p * 3;
+        if (p > 1000) {
+            break;
+        }
+    }
+    print("first power of 3 above 1000:", p);
+
+    // Nested loops: `break` leaves only the inner one.
+    for (int i = 1; i <= 3; i = i + 1) {
+        for (int j = 1; ; j = j + 1) {
+            if (j > i) {
+                break;
+            }
+            print("pair", i, j);
+        }
+    }
+    return;
+}

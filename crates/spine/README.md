@@ -1,7 +1,8 @@
 # Spine
 
 **A small C-like language with goroutines.** Spine looks like classic C
-(semicolons, braces, typed declarations, `if` and `while`, no pointers),
+(semicolons, braces, typed declarations, `if`, `while` and `for`, no
+pointers),
 writes functions the Go way, and starts concurrent tasks with `spin`.
 Spins talk over channels. It runs on the
 [spinor](https://crates.io/crates/spinor) runtime, one worker thread per

@@ -2,6 +2,7 @@
 // spinor::maybe_yield() at every loop step and call, so on one worker
 // thread each spin is paused after its 10 ms time slice and the output
 // interleaves. On several workers they simply run side by side.
+// golden: any order
 
 func count(name string, n int) {
     int i = 0;

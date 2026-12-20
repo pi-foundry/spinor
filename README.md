@@ -52,8 +52,8 @@ spinor::run(|| {
 
 ## Spine, the demo language
 
-Spine looks like classic C: semicolons, braces, typed declarations, `if`
-and `while`, and no pointers. Functions are written the Go way, with the
+Spine looks like classic C: semicolons, braces, typed declarations, `if`,
+`while` and `for`, and no pointers. Functions are written the Go way, with the
 result type after the parameters, and every function must end in
 `return`. `spin` starts a function as a spin.
 
