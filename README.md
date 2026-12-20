@@ -14,8 +14,8 @@ work stealing, parking, and channels.
 This repository holds two crates:
 
 - **spinor** — the runtime library.
-- **Spine** — a small C-like language that runs on spinor. It shows how a
-  language can host spins.
+- **Spine** (package `spine-lang`, command `spine`) — a small C-like
+  language that runs on spinor. It shows how a language can host spins.
 
 ## Why "syntax-agnostic"
 
@@ -109,10 +109,10 @@ The Rust version is pinned in `.tool-versions`. With
 ```sh
 asdf install
 cargo test
-cargo run -p spine -- examples/pingpong.spn
-cargo run -p spine -- examples/structs.spn
-cargo run -p spine -- --workers 1 examples/interleave.spn   # one thread, fixed order
-cargo run --release -p spine -- examples/parallel.spn       # one worker per CPU
+cargo run -p spine-lang -- examples/pingpong.spn
+cargo run -p spine-lang -- examples/structs.spn
+cargo run -p spine-lang -- --workers 1 examples/interleave.spn   # one thread, fixed order
+cargo run --release -p spine-lang -- examples/parallel.spn       # one worker per CPU
 cargo run --release -p spinor --example parallel            # runtime benchmark
 ```
 
@@ -170,6 +170,8 @@ The repository ships two [Agent Skills](https://agentskills.io) in
 `.agents/skills/`, the project folder that Codex, Cursor and other agents
 read:
 
+- [`spine-language-primer`](.agents/skills/spine-language-primer/SKILL.md):
+  how to write, run and debug Spine programs.
 - [`spinor-integration-guide`](.agents/skills/spinor-integration-guide/SKILL.md):
   how spinor works inside, and how to embed it in your own language.
 

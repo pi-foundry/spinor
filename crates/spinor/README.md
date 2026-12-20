@@ -11,7 +11,7 @@ work stealing, parking, and channels.
 
 spinor is **syntax-agnostic**: its API is plain Rust closures and
 channels, so any interpreter or compiler can host spins. The
-[Spine](https://crates.io/crates/spine) language is one example.
+[Spine](https://crates.io/crates/spine-lang) language is one example.
 
 ```toml
 [dependencies]

@@ -1,5 +1,5 @@
 [package]
-name = "spine"
+name = "spine-lang"
 description = "Spine: a small C-like language with spins (goroutines) and channels, running on the spinor runtime"
 version.workspace = true
 edition.workspace = true
@@ -16,6 +16,16 @@ exclude = ["tests"]
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]
+
+[lib]
+# Keep `use spine::...` and the `spine` command; only the package is spine-lang
+# ("spine" is taken on crates.io).
+name = "spine"
+path = "src/lib.rs"
+
+[[bin]]
+name = "spine"
+path = "src/main.rs"
 
 [dependencies]
 spinor = { path = "../spinor", version = "0.1.0" }

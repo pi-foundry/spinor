@@ -1,0 +1,216 @@
+---
+name: spine-language-primer
+description: Write, run and debug programs in Spine, the small C-like language in the pi-foundry/spinor repository that runs on the spinor goroutine runtime. Use when asked to write or fix a .spn file, explain Spine syntax or type errors, show spins and channels in Spine, or add an example to examples/.
+license: MIT
+metadata:
+  repository: https://github.com/pi-foundry/spinor
+  language-version: "0.1.0"
+---
+
+# Writing Spine
+
+Spine is a tiny statically typed language that looks like classic C, with
+Go-style functions and Go-style concurrency. A program is one `.spn` file.
+`spin f(args);` starts a function as a **spin** (spinor's word for a
+goroutine). Spins talk over channels.
+
+It is deliberately small. If a feature is not on this page, Spine does not
+have it. Do not invent arrays, maps, `for`, `break`, `continue`, `select`,
+pointers, imports, generics, methods or closures.
+
+## Run a program
+
+From the repository root (the Rust version is pinned in `.tool-versions`;
+use `asdf install` first):
+
+```sh
+cargo run -p spine-lang -- FILE.spn               # one worker thread per CPU
+cargo run -p spine-lang -- --workers 1 FILE.spn   # one thread: fixed, repeatable order
+```
+
+Exit codes: `0` success, `1` syntax or type error, `2` runtime error,
+`3` deadlock, `64` bad command line. Compile errors print as
+`FILE.spn:LINE:COL: message`; runtime errors as
+`FILE.spn: runtime error at LINE:COL: message`.
+
+## A complete program
+
+```c
+// Sum squares in a spin and send the result back.
+struct Job {
+    string name;
+    int n;
+}
+
+func squares(job Job, out chan int) {
+    int total = 0;
+    int i = 1;
+    while (i <= job.n) {
+        total = total + i * i;
+        i = i + 1;
+    }
+    out <- total;
+    return;
+}
+
+func main() {
+    chan int out = chan(0);
+    spin squares(Job{name: "first", n: 10}, out);
+    print("sum of squares:", <-out);
+    return;
+}
+```
+
+Output: `sum of squares: 385`.
+
+## The language
+
+**Program.** Top level holds only `struct` and `func` definitions, in any
+order. There must be `func main()` with no parameters and no result.
+Comments are `// ...` and `/* ... */`.
+
+**Names.** Keywords and built-ins are lowercase. Struct names must start
+with a capital letter (`Point`). Everything else (functions, variables,
+parameters, fields) must start with a lowercase letter or `_`.
+
+**Types.** `int` (64-bit signed), `bool`, `string`, `chan T` (any `T`,
+including structs and `chan chan int`), and structs.
+
+**Structs.**
+
+```c
+struct Point { int x; int y; }
+struct Move { string who; Point to; }    // structs can hold structs
+```
+
+A struct cannot contain itself. Build one with a literal:
+`Point{x: 1, y: 2}`. Fields left out get their zero value. Read and write
+fields with `.`: `m.to.x = m.to.x + 1;`.
+
+**Functions.** Go-style: parameters are `name type`, and the result type
+comes after the parentheses.
+
+```c
+func add(a int, b int) int { return a + b; }
+func greet(who string) { print("hi", who); return; }
+```
+
+Every path through a function must end in `return` (with a value when the
+function has a result type, a bare `return;` when it has none). An
+`if` with an `else` counts when both sides return. A `while (true)` loop
+counts as an ending. A function may be called before its definition.
+Recursion is fine.
+
+**Variables.** C-style declarations, always inside a function:
+
+```c
+int n = 3;
+string s;              // zero value: ""
+Point p;               // zero value: Point{x: 0, y: 0}
+chan int c = chan(4);  // channels have no zero value: always give one
+```
+
+Zero values: `0`, `false`, `""`, and structs of zeros. A struct with a
+`chan` field has no zero value either, so it needs a literal that sets the
+channel. A name cannot be declared twice in the same block; an inner block
+may reuse it.
+
+**Everything is mutable and everything is a value.** Assignment, passing
+an argument, `spin` arguments and channel sends all **copy**. Changing a
+copy never changes the original. The only shared thing is a channel: a
+copy of a channel value is the same channel.
+
+**Statements.**
+
+```c
+x = expr;                    // assign to a variable or field
+if (cond) { ... } else if (cond) { ... } else { ... }
+while (cond) { ... }
+return; / return expr;
+{ ... }                      // nested block
+spin f(args);                // start f as a spin
+yield;                       // let other spins run
+c <- v;                      // send
+f(args);                     // call, result ignored
+```
+
+Braces are required after `if`, `else` and `while`. Conditions must be
+`bool` (no integers as conditions).
+
+**Expressions**, lowest precedence first: `||`, `&&`, `== !=`,
+`< <= > >=`, `+ -`, `* / %`, then unary `! - <-`, then field access `.`.
+`&&` and `||` short-circuit.
+
+- `+` works on two ints or two strings (concatenation). Other arithmetic
+  and comparisons (`<` and friends) are ints only.
+- `==` and `!=` compare two values of the same type, including strings
+  and structs.
+- Literals: `42`, `true`, `false`, `"text"` with escapes `\n \t \\ \"`.
+- There is no int-to-string conversion. Use `print("n =", n)` instead.
+
+## Built-in functions
+
+| Call | Type | Meaning |
+| --- | --- | --- |
+| `print(a, b, ...)` | none | Print the values separated by spaces, then a newline. Structs print as `Point{x: 1, y: 2}`, strings inside structs in quotes. |
+| `sleep(ms)` | none | Pause this spin for `ms` milliseconds. Other spins keep running. |
+| `chan(n)` | `chan T` | A channel with a buffer of `n` (`0` = unbuffered). `T` comes from the context, so write `chan int c = chan(0);`, pass it straight to a `chan T` parameter, or assign it to a `chan T` variable. |
+| `close(c)` | none | No more values will be sent on `c`. |
+| `recv(c, v)` | `bool` | Receive into the variable or field `v`. Returns `false`, leaving `v` unchanged, once `c` is closed and empty. |
+| `len(x)` | `int` | Length of a string, or the number of values waiting in a channel's buffer. |
+
+`<-c` is the receive expression. On a closed, empty channel it gives the
+zero value of the element type, as in Go. Use `recv(c, v)` when you need
+to know that the channel is closed.
+
+You cannot define a function named like a built-in.
+
+## Concurrency rules
+
+- `spin f(a, b);` evaluates and copies `a` and `b` in the current spin,
+  then starts `f` on its own stack. Any function can be spun, also one
+  with a result (the result is dropped) and built-ins such as
+  `spin print("hi");`. `recv` cannot be spun.
+- **The program ends when every spin has finished**, not when `main`
+  returns. (Go is different: it exits when `main` returns.)
+- An unbuffered send waits for a receiver; a buffered one waits only when
+  the buffer is full.
+- Sending on a closed channel and closing a channel twice are runtime
+  errors (exit code `2`).
+- **Deadlock**: if every spin is waiting and nothing can wake one, the run
+  stops with `all spins are asleep - deadlock!` (exit code `3`). The usual
+  causes: a receive with no sender left, an unbuffered send nobody
+  receives, or a `while (recv(c, v))` loop on a channel nobody closes.
+- Spins run on several threads. With more than one worker, the order of
+  output between spins is not fixed. Use `--workers 1` when you need the
+  same output every time (for tests and examples), or make the order
+  explicit with channels.
+- Long loops are fine: Spine lets other spins run at the end of each
+  `while` iteration once a spin has used about 10 ms.
+
+## Runtime errors
+
+Exit code `2` with a position: `division by zero`, `integer overflow`,
+`send on closed channel`, a second `close`, `sleep` or `chan` with a
+negative number, and `stack overflow in a call to `f`` (each spin has an
+8 MiB stack; deep recursion stops cleanly before it runs out).
+
+## Checklist before you hand over a program
+
+1. `func main() { ...; return; }` exists and takes nothing.
+2. Every function ends in `return` on every path.
+3. Struct names are capitalized; nothing else is.
+4. Every `chan T` variable is initialized with `chan(n)` or a channel value.
+5. Every `while (recv(c, v))` loop has a sender that calls `close(c)`.
+6. Every value a spin sends is received by someone, or fits in the buffer.
+7. Run it with `--workers 1` and with the default workers.
+
+## More
+
+- [references/patterns.md](references/patterns.md): tested idioms
+  (wait for N spins, fan-in, pipelines, a done channel, worker pools,
+  request and reply).
+- [references/errors.md](references/errors.md): common compile errors and
+  what fixes them.
+- `examples/*.spn` in the repository: runnable programs.
+- `crates/spine/src/parser.rs` has the full grammar at the top.
