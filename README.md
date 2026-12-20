@@ -140,7 +140,7 @@ comes from.
 
 ## Measured results
 
-On a 4-CPU x86-64 Linux machine, release build:
+On the test machine described below, release build:
 
 | Test | 1 worker | 4 workers |
 | --- | --- | --- |
@@ -151,6 +151,20 @@ On a 4-CPU x86-64 Linux machine, release build:
 
 Spread-out work gets faster with more workers. Work that funnels into a
 single spin does not: the threads mostly hand it back and forth.
+
+### Test machine
+
+These first numbers come from the cloud machine that Claude Duet worked
+in, in late December 2026, when spinor was written:
+
+- **CPU:** 4 virtual cores of an Intel Xeon at 2.30 GHz (AVX2, AVX-512),
+  one thread per core, under a KVM hypervisor
+- **Memory:** 15 GB
+- **OS:** Ubuntu 24.04.5 LTS, Linux kernel 6.18
+- **Rust:** 1.97.0, release build
+
+It is a shared virtual machine, so timings vary from run to run; read the
+numbers as a rough guide, not a precise benchmark.
 
 ## Limits
 
