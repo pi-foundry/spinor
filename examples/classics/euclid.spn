@@ -51,12 +51,13 @@ func gcd_by_remainder(a int, b int) (int, int) {
     return (a, steps);
 }
 
-// The same, written as the definition reads.
-func gcd(a int, b int) int {
+// The same, written as the definition reads. (The standard library has
+// gcd and lcm too; this is how they work.)
+func euclid(a int, b int) int {
     if (b == 0) {
         return a;
     }
-    return gcd(b, a % b);
+    return euclid(b, a % b);
 }
 
 // Extended Euclid: (g, x, y) with a*x + b*y = g = gcd(a, b).
@@ -75,8 +76,8 @@ func main() {
         int g1, int s = gcd_by_subtraction(p.0, p.1);
         int g2, int d = gcd_by_remainder(p.0, p.1);
         printf("%10d %10d %5d %14d %12d\n", p.0, p.1, g1, s, d);
-        if (g1 != g2 || g2 != gcd(p.0, p.1)) {
-            print("the three methods disagree!");
+        if (g1 != g2 || g2 != euclid(p.0, p.1) || g2 != gcd(p.0, p.1)) {
+            print("the methods disagree!");
         }
     }
     print("(832040 and 514229 are neighbouring Fibonacci numbers: the slowest case for divisions.)");
@@ -87,6 +88,6 @@ func main() {
     // The least common multiple comes for free.
     int a = 12;
     int b = 18;
-    print($"lcm({a}, {b}) = {a / gcd(a, b) * b}");
+    print($"lcm({a}, {b}) = {a / euclid(a, b) * b}, as the library's lcm says: {lcm(a, b)}");
     return;
 }

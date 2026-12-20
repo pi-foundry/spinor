@@ -268,12 +268,14 @@ closes the connection. When the server stops, its WebSockets close.
 
 | Function | What it does |
 | --- | --- |
-| `log_info(msg, fields)`, `log_warn`, `log_error` | One JSON line on standard error: `{"time":"2026-12-20T22:41:07.512Z","level":"info","msg":"started","port":"8080"}`. |
-| `time_ms()` | Milliseconds since 1970. Subtract two for a duration. |
-| `iso_time(ms)` | A time as RFC 3339 in UTC: `2026-12-20T22:41:07.512Z`. |
+| `log_debug(msg, fields)`, `log_info`, `log_warn`, `log_error` | One JSON line: `{"time":"2026-12-20T22:41:07.512Z","level":"info","msg":"started","port":"8080"}`. |
+| `log_level(level)` | Drop lines below `"debug"`, `"info"` (the default), `"warn"` or `"error"`. |
+| `log_file(path, max_bytes, keep)` | Write to `path` instead of standard error, appending. Once the file passes `max_bytes`, it becomes `path.1` (the old `.1` becomes `.2`, and so on) and a new one starts; `keep` old files stay (at least 1). `max_bytes` 0 never rotates; `log_file("", 0, 0)` goes back to standard error. Rotation is the [file-rotate](https://crates.io/crates/file-rotate) crate's. |
 
-`getenv`, `argc` and `argv`, the file and folder functions, `time`,
-`strftime` and the rest of the standard library work as before.
+Each line is written whole and flushed at once, so lines from different
+spins never mix and a crash loses nothing already logged. For time,
+`time_ms`, `rfc3339` and the time zone functions are in
+[the standard library](stdlib.md#time-zones-and-rfc-3339).
 
 ## Deploying
 

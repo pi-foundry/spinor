@@ -35,11 +35,14 @@ files and folders (C's `FILE` functions and PHP's file functions),
 C's constants (`EOF`, `RAND_MAX`, `M_PI`, `stdin`, `stdout`, `stderr`),
 and web applications: TCP sockets, an HTTP server with routes, static
 files, limits, graceful shutdown and optional TLS, an HTTP client,
-WebSockets, JSON mapped to Spine's types, Jinja-style templates and
-structured logging.
+WebSockets, JSON mapped to Spine's types, Jinja-style templates,
+structured logging to rotating files, time zones and RFC 3339, URL
+parsing, base64, MD5 and SHA-256, statistics, and running other programs.
 
-The web parts use established crates (axum and hyper, reqwest, rustls,
-tokio-tungstenite, serde_json and MiniJinja) on a small tokio runtime.
+These use established crates rather than code of our own: axum and
+hyper, reqwest, rustls, tokio-tungstenite, serde_json, MiniJinja, jiff,
+url, base64, md-5, sha2, statrs, num-integer and file-rotate. Network I/O
+and child processes run on a small tokio runtime.
 A spin that waits on the network parks without holding a worker thread;
 `spine_stdlib::bridge` is the code that connects the two, and custom
 hosts may use it for crates of their own.

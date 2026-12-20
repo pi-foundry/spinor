@@ -14,18 +14,22 @@
 
 pub mod bridge;
 mod collections;
+mod encoding;
 mod files;
 mod http;
 mod json;
 mod log;
 mod math;
 mod net;
+mod process;
 mod scan;
+mod stats;
 mod stdio;
 mod strings;
 mod sync;
 mod system;
 mod template;
+mod time;
 mod tls;
 mod ws;
 
@@ -47,5 +51,9 @@ pub fn library() -> Library {
     json::add(&mut lib);
     template::add(&mut lib);
     log::add(&mut lib);
+    time::add(&mut lib);
+    encoding::add(&mut lib);
+    stats::add(&mut lib);
+    process::add(&mut lib);
     lib
 }

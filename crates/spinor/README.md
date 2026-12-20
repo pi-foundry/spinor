@@ -58,7 +58,9 @@ spinor::run(|| {
 
 ## Limits
 
-- **x86-64 only** for now (Linux and macOS).
+- **x86-64 and Unix only** for now (tested on Linux). Only the stack
+  switch (`src/arch/`) and stack memory (`src/stack.rs`) are tied to the
+  platform; the repository README explains how to add one.
 - **Fixed-size stacks** (256 KiB by default, backed lazily by the OS).
   `stack_remaining()` lets a host stop deep recursion cleanly.
 - **No forced preemption.** Call `maybe_yield()` in long loops.

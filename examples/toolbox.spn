@@ -1,0 +1,56 @@
+// The everyday helpers: time zones and RFC 3339, calendar arithmetic,
+// URLs, base64, hashes and statistics. All of them come from established
+// Rust crates (jiff, url, base64, md-5, sha2, statrs).
+//
+// Units: time(), localtime() and the other C functions count seconds;
+// time_ms(), rfc3339() and the time_ functions count milliseconds.
+
+struct Reading {
+    string place;
+    list float celsius;
+}
+
+func main() {
+    // One moment, written for three places.
+    int t = rfc3339_parse("2026-12-20T23:14:41.512Z");
+    print(t, "ms after 1970");
+    for (string zone in ["UTC", "America/Lima", "Asia/Kolkata"]) {
+        print($"{zone,-14} {rfc3339(t, zone)}   offset {time_offset(t, zone) / 3600.0:F1} h");
+    }
+    print(time_format(t, "%A %d %B %Y, %H:%M (%Z)", "Europe/Madrid"));
+    int lima_dinner = time_parse("20/12/2026 20:30", "%d/%m/%Y %H:%M", "America/Lima");
+    print("dinner in Lima, in UTC:", rfc3339(lima_dinner, "UTC"));
+
+    // Calendar arithmetic follows each zone's rules: New York moves its
+    // clocks on March 8, 2026, so a day later is 23 hours later.
+    int before = rfc3339_parse("2026-03-07T12:00:00-05:00");
+    int next_day = time_add(before, 1, "day", "America/New_York");
+    print("a day later:", rfc3339(next_day, "America/New_York"),
+          "=", time_diff(before, next_day, "h", "UTC"), "hours");
+    int jan31 = rfc3339_parse("2026-01-31T09:00:00Z");
+    print("a month after January 31:", rfc3339(time_add(jan31, 1, "month", "UTC"), "UTC"));
+    print("days until the new year:", time_diff(t, rfc3339_parse("2027-01-01T00:00:00-05:00"), "day", "America/Lima"));
+    print("a long wait:", duration_text(time_diff(jan31, t, "ms", "UTC")));
+
+    // URLs.
+    Url u = url_parse("https://ana@shop.example.com/search?q=caf%C3%A9+con+leche&page=2#results");
+    print(u.scheme, u.host, u.port, u.path, u.params["q"], u.params["page"], u.fragment);
+    print(url_join("https://shop.example.com/a/b/c", "../img/logo.png"));
+    print(urlencode("50% off & more"), "->", urldecode(urlencode("50% off & more")));
+
+    // Base64 and hashes.
+    string token = base64_encode("ana:s3cret");
+    print("basic auth:", token, "->", base64_decode(token));
+    print("md5   ", md5("spine"));
+    print("sha256", sha256("spine"));
+
+    // Statistics.
+    list Reading week = [Reading{place: "Lima", celsius: [19.5, 20.1, 21.0, 19.8, 22.4]},
+                         Reading{place: "Cusco", celsius: [12.0, 9.5, 14.2, 11.1, 10.3]}];
+    for (Reading r in week) {
+        print($"{r.place,-6} mean {mean(r.celsius):F2}  median {median(r.celsius):F1}  " +
+              $"stddev {stddev(r.celsius):F2}  90th percentile {percentile(r.celsius, 90):F2}");
+    }
+    print("gcd and lcm of 84 and 36:", gcd(84, 36), lcm(84, 36));
+    return;
+}

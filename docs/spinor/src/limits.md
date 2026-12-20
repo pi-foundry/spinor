@@ -22,7 +22,8 @@ machine, so read the numbers as a rough guide.
 
 ## Limits
 
-- **x86-64 only** for now (Linux and macOS). ARM64 is the next step.
+- **x86-64 and Unix only** for now (tested on Linux). See
+  [Platforms](#platforms) below.
 - **Fixed-size stacks.** Go grows stacks by copying them. Rust cannot do
   that, because it has no record of where pointers into a stack live. Each
   spin gets a fixed reservation (256 KiB by default), and
@@ -37,3 +38,74 @@ machine, so read the numbers as a rough guide.
   each stack uses two memory mappings.
 - Inside a spin, do not hold a mutex guard or a thread-local value across a
   call that can switch: the spin may continue on another thread.
+
+## Platforms
+
+spinor runs on x86-64 Linux. It was built and tested there. Intel Macs
+and the BSDs use the same calling convention and should work, but nobody
+has tested them yet. Everything else is refused at build time with a
+clear error.
+
+### Why only one platform
+
+Almost all of spinor is plain, portable Rust: the scheduler, the run
+queues, work stealing, channels, timers and the deadlock check. Only two
+small files depend on the machine.
+
+1. **The stack switch, in `src/arch/x86_64.rs`.** Moving a thread from one
+   spin to another means saving some CPU registers, changing the stack
+   pointer and restoring the registers of the other spin. That cannot be
+   written in Rust; it takes about 20 lines of assembly. Which registers
+   must be saved, and how a stack must be aligned, are set by the CPU and
+   its calling convention (the "ABI"). The file follows the x86-64 System V
+   ABI, used by Linux, macOS and the BSDs. `src/arch/mod.rs` picks the file
+   for the target CPU, and stops the build on any other CPU.
+2. **Stack memory, in `src/stack.rs`.** Each spin's stack is reserved with
+   the Unix call `mmap`, and its lowest page is made inaccessible with
+   `mprotect`, so a stack overflow crashes cleanly instead of overwriting
+   memory. These calls come from the `libc` crate, spinor's only
+   dependency. Windows has no `mmap`.
+
+So "one platform" really means one CPU family (x86-64) and one family of
+operating systems (Unix).
+
+### Adding a new platform
+
+ARM64 (Apple Silicon Macs, AWS Graviton, Raspberry Pi) is the most useful
+next step. RISC-V 64 would work the same way. For a new CPU:
+
+- **Write `src/arch/<cpu>.rs`** with the same two functions. `switch`
+  saves the callee-saved registers, stores the stack pointer, loads the
+  other one and restores its registers. On ARM64 that is `x19`..`x28`, the
+  frame pointer `x29`, the link register `x30`, and the low halves of
+  `v8`..`v15` (`d8`..`d15`). `init_stack` builds the first frame of a new
+  spin, so the first switch lands in a small trampoline that calls the
+  spin's entry function. ARM64 returns through `x30`, not through the
+  stack, so the trampoline address goes in the saved `x30` slot.
+- **Keep the stack aligned** as the ABI asks (16 bytes on both x86-64 and
+  ARM64) at the moment the trampoline calls the entry function.
+- **Add the file to `src/arch/mod.rs`** under its own `#[cfg(target_arch)]`.
+- **Test on real hardware or an emulator** (QEMU). The existing tests
+  cover switching, channels, timers, work stealing and deep recursion, so
+  they exercise every path of the new file. Add the target to CI.
+
+For Windows, the work is larger:
+
+- **A different ABI.** Windows x86-64 also treats `rdi`, `rsi` and
+  `xmm6`..`xmm15` as callee-saved, and passes arguments in `rcx` and
+  `rdx`, so it needs its own `switch` and `init_stack`.
+- **Stack bounds in the thread block.** Windows records the current
+  stack's low and high limits in the thread information block, and
+  its stack checks and exception handling use them. The
+  switch must swap those fields too, or Windows may stop the program.
+- **Stack memory.** `VirtualAlloc` and `VirtualProtect` (or a
+  `PAGE_GUARD` page) replace `mmap` and `mprotect` in `src/stack.rs`.
+
+A different Unix on a supported CPU needs little or nothing: only the
+`mmap` flags in `src/stack.rs` may change.
+
+Nothing above the two files needs to change. The Spine language and its
+standard library are portable Rust too (they use tokio, reqwest, axum and
+other cross-platform crates), so they follow spinor to any platform it
+supports.
+

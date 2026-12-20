@@ -55,7 +55,7 @@ func serve(requests chan HttpRequest, db Db) {
                 } else {
                     // Parameters, never pasted into the SQL.
                     db_exec(db, "INSERT INTO entries (name, message, created) VALUES (?, ?, ?)",
-                            [name, message, iso_time(time_ms())]);
+                            [name, message, rfc3339(time_ms(), "UTC")]);
                     respond(r, resp_redirect("/"));
                 }
             }

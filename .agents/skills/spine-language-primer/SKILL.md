@@ -399,8 +399,26 @@ A failing function throws `Error { string area; string msg; }`.
   fell 64 messages behind and was cut off), `ws_close(ws)`, `ws_id(ws)` (a
   key for a dict of members). `ws_connect("ws://...")` is a client.
   Keep shared state (rooms, members) in one hub spin fed by a channel.
-- **Logging and time:** `log_info(msg, {"key": "value"})`, `log_warn`,
-  `log_error` (JSON lines on stderr), `time_ms()`, `iso_time(ms)`.
+- **Logging:** `log_info(msg, {"key": "value"})`, `log_debug`, `log_warn`,
+  `log_error` (JSON lines on stderr), `log_level("warn")`,
+  `log_file(path, max_bytes, keep)` (append, rotate to `path.1`...).
+- **Time (milliseconds, any zone):** `time_ms()`, `rfc3339(ms, zone)`,
+  `rfc3339_parse(s)`, `time_format(ms, fmt, zone)`, `time_parse(s, fmt,
+  zone)`, `time_offset(ms, zone)`, `time_add(ms, n, unit, zone)`,
+  `time_diff(from, to, unit, zone)` (units `ms s min h day week month
+  year`), `duration_text(ms)`, `local_zone()`. Zones are IANA names,
+  `"UTC"` or `"local"`. The C functions (`time`, `localtime`) count seconds.
+- **URLs, base64, hashes:** `Url u = url_parse(s);` (`scheme user password
+  host port path query fragment params`), `url_join(base, ref)`,
+  `urlencode urldecode`, `base64_encode base64_decode`
+  (`_bytes` versions for `list int`), `md5(s)`, `sha256(s)` (hex).
+- **Statistics:** `mean median variance stddev` and `percentile(xs, p)` on
+  a `list int` or `list float` (float result; empty lists throw),
+  `gcd(a, b)`, `lcm(a, b)`.
+- **Other programs:** `ProcessResult r = run(prog, args, input,
+  timeout_ms);` (`code out err timed_out`; no shell, so arguments stay
+  literal; timeout gives code -1). `system(cmd)` runs `/bin/sh -c cmd` and
+  returns the exit code; never build `cmd` from user text.
 - **Gotcha:** arguments of `spin f(<-c)` are read before the spin starts,
   so that `<-c` waits in the caller.
 

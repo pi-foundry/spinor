@@ -1,0 +1,19 @@
+1797808481512 ms after 1970
+UTC            2026-12-20T23:14:41.512Z   offset 0.0 h
+America/Lima   2026-12-20T18:14:41.512-05:00   offset -5.0 h
+Asia/Kolkata   2026-12-21T04:44:41.512+05:30   offset 5.5 h
+Monday 21 December 2026, 00:14 (CET)
+dinner in Lima, in UTC: 2026-12-21T01:30:00Z
+a day later: 2026-03-08T12:00:00-04:00 = 23 hours
+a month after January 31: 2026-02-28T09:00:00Z
+days until the new year: 11
+a long wait: 7766h 14m 41s 512ms
+https shop.example.com 443 /search café con leche 2 results
+https://shop.example.com/a/img/logo.png
+50%25+off+%26+more -> 50% off & more
+basic auth: YW5hOnMzY3JldA== -> ana:s3cret
+md5    a35ecf344c66770b2ba0f0e913747072
+sha256 f0dd190c13c467edb0f2c5ac3858d9ac3fc324a208c51526ea1c47fc838c9a93
+Lima   mean 20.56  median 20.1  stddev 1.17  90th percentile 22.40
+Cusco  mean 11.42  median 11.1  stddev 1.81  90th percentile 14.20
+gcd and lcm of 84 and 36: 12 252

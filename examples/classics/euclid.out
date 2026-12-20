@@ -5,4 +5,4 @@
     832040     514229     1             28           28
 (832040 and 514229 are neighbouring Fibonacci numbers: the slowest case for divisions.)
 240*(-9) + 46*(47) = 2 = gcd(240, 46)
-lcm(12, 18) = 36
+lcm(12, 18) = 36, as the library's lcm says: 36

@@ -26,7 +26,7 @@ spine-lang = { path = "../spine", version = "0.1.0" }
 spinor = { path = "../spinor", version = "0.1.0" }
 # Network I/O runs on a small tokio runtime; spins wait on it through a
 # bridge (src/bridge.rs). Protocols come from these crates, not our code.
-tokio = { version = "1.48", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "fs"] }
+tokio = { version = "1.48", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "fs", "process"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
 tower-http = { version = "0.7", default-features = false, features = ["fs"] }
@@ -41,6 +41,18 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 form_urlencoded = "1"
 cookie = { version = "0.18", default-features = false, features = ["percent-encode"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# Time zones from the system's tz database, RFC 3339, calendar arithmetic.
+jiff = "1.1"
+url = "2.5"
+base64 = "0.23"
+md-5 = "0.11"
+sha2 = "0.11"
+percent-encoding = "2.3"
+# Size-based rotation for log_file.
+file-rotate = "0.9"
+# Statistics (mean, median, percentiles, ...) and integer helpers.
+statrs = { version = "0.19", default-features = false }
+num-integer = "0.1"
 minijinja = { version = "3", default-features = false, features = ["builtins", "macros", "multi_template", "std_collections", "preserve_order", "json", "urlencode", "loop_controls", "debug"] }
 # atof, clock and the time conversions call the C library, as C does.
 libc = "0.2"

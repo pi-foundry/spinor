@@ -217,6 +217,97 @@ never change.
 {{#include ../../../examples/constants.spn}}
 ```
 
+## Time zones and RFC 3339
+
+C's `time`, `localtime`, `mktime`, `difftime` and `strftime` (above) count
+seconds in the machine's zone. These count **milliseconds** since 1970
+and take any [IANA time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones)
+by name (`"America/Lima"`, `"Europe/Madrid"`), `"UTC"`, or `"local"`. They
+use the [jiff](https://crates.io/crates/jiff) crate and the system's time
+zone database. Errors throw an `Error` with area `"time"`.
+
+| Function | What it does |
+| --- | --- |
+| `time_ms()` | Now, in milliseconds since 1970 (`time_ms() / 1000` is `time()`). |
+| `rfc3339(ms, zone)` | `2026-12-20T18:14:41.512-05:00`; `Z` in UTC. Milliseconds appear only when there are some. |
+| `rfc3339_parse(s)` | The milliseconds of an RFC 3339 text, with `Z` or an offset. |
+| `time_format(ms, format, zone)` | `strftime` in a zone; also `%f` (fractions, `%3f` for milliseconds), `%z` (`-0500`), `%:z` (`-05:00`), `%Z` (`CET`), `%Q` (`Europe/Madrid`). |
+| `time_parse(s, format, zone)` | The reverse; a text with no offset of its own is read in `zone`. |
+| `time_offset(ms, zone)` | Seconds east of UTC there and then: `-18000` in Lima. |
+| `time_add(ms, n, unit, zone)` | `n` units later (earlier if negative). Units: `ms`, `s`, `min`, `h`, `day`, `week`, `month`, `year`. Days and longer follow the calendar in `zone`: a day across a clock change keeps the time of day, and a month after January 31 is February 28. |
+| `time_diff(from, to, unit, zone)` | Whole units from `from` to `to`, toward zero; negative if `to` is earlier. Days and longer count in `zone`'s calendar. |
+| `duration_text(ms)` | `1h 2m 3s 500ms`, for logs and pages (hours, not days, since days vary in length). |
+| `local_zone()` | The machine's zone: `America/Lima`. |
+
+## URLs, base64 and hashes
+
+From the [url](https://crates.io/crates/url),
+[percent-encoding](https://crates.io/crates/percent-encoding),
+[base64](https://crates.io/crates/base64), [md-5](https://crates.io/crates/md-5)
+and [sha2](https://crates.io/crates/sha2) crates.
+
+```c
+struct Url { string scheme; string user; string password; string host; int port;
+             string path; string query; string fragment; dict string string params; }
+```
+
+| Function | What it does |
+| --- | --- |
+| `url_parse(s)` | A `Url` (WHATWG rules, as browsers parse). `port` is the one written or the scheme's usual one (80, 443), else 0; `params` is the query decoded. Throws area `"url"`. |
+| `url_join(base, ref)` | `ref` read relative to `base`, as a browser follows a link. |
+| `urlencode(s)`, `urldecode(s)` | PHP's: a space is `+`, other bytes but letters, digits and `-_.` are `%XX`. |
+| `base64_encode(s)`, `base64_decode(s)` | Standard base64. Decoding also takes the URL-safe alphabet, missing padding and line breaks; it throws if the bytes are not UTF-8 text. |
+| `base64_encode_bytes(bytes)`, `base64_decode_bytes(s)` | The same for binary data, as a `list int`. |
+| `md5(s)`, `sha256(s)` | The hash of the string's UTF-8 bytes, in lowercase hex. MD5 is for checksums and old protocols only, never for passwords. |
+
+## Statistics
+
+From the [statrs](https://crates.io/crates/statrs) and
+[num-integer](https://crates.io/crates/num-integer) crates. The list
+functions take a `list int` or a `list float`, return a `float`, and throw
+an `Error` with area `"math"` for an empty list rather than give NaN.
+
+| Function | What it does |
+| --- | --- |
+| `mean(xs)`, `median(xs)` | The average, and the middle value (the mean of the two middle ones for an even count). |
+| `variance(xs)`, `stddev(xs)` | The sample variance and standard deviation (divided by n - 1, as Python's `statistics.variance`); at least 2 numbers. |
+| `percentile(xs, p)` | The value below which `p` percent of the data falls, `p` from 0 to 100, between data points by method R-8 of Hyndman and Fan. |
+| `gcd(a, b)`, `lcm(a, b)` | Greatest common divisor and least common multiple, always 0 or more. |
+
+```c
+{{#include ../../../examples/toolbox.spn}}
+```
+
+## Running programs
+
+Two functions start other programs, using tokio's process support.
+
+```c
+struct ProcessResult { int code; string out; string err; bool timed_out; }
+```
+
+| Function | What it does |
+| --- | --- |
+| `run(program, args, input, timeout_ms)` | Run `program` with the arguments in `args` (a `list string`) and wait for it. No shell is involved, so spaces, `$`, `;` or `*` in an argument reach the program as they are. `input` is written to its standard input (`""` for none). It returns a `ProcessResult` with the exit code and everything the program wrote to standard output and standard error. With a `timeout_ms` above 0, a program still running after that many milliseconds is killed, and the result has `code` -1 and `timed_out` true. A program that cannot start throws an `Error` with area `"process"`. |
+| `system(command)` | Run `command` through `/bin/sh -c`, as C's `system()` does, with the program's own input and output, and return its exit code. Shell syntax works here, so never build the command from text a user typed. |
+
+The spin waits; other spins keep running. `run` is the safe choice for
+anything with outside data in it:
+
+```c
+ProcessResult r = run("git", ["log", "-1", "--format=%s"], "", 5000);
+if (r.code == 0) {
+    print($"last commit: {trim(r.out)}");
+} else {
+    print($"git failed ({r.code}): {r.err}");
+}
+
+r = run("sort", [], "pear\napple\nfig\n", 0);   // feed standard input
+print(r.out);                                       // apple, fig, pear
+
+int status = system("ls -l | wc -l");              // pipes need the shell
+```
+
 ## Network, JSON, templates and logging
 
 The functions for web applications have a page of their own,
@@ -226,10 +317,8 @@ The functions for web applications have a page of their own,
 `http_limits`, `http_tls`, `http_start`, `http_address`, `http_stop`,
 `http_listen`, `respond`, and the `resp_` builders and `set_cookie`), the
 HTTP client (`http_get`, `http_post`, `http_request`), WebSockets (`ws_`),
-JSON (`json_encode`, `json_pretty`, `json_decode`, `json_valid`), templates
-(`template_dir`, `render`, `render_string`), URL encoding (`urlencode`,
-`urldecode`), and logging and time (`log_info`, `log_warn`, `log_error`,
-`time_ms`, `iso_time`).
+JSON (`json_encode`, `json_pretty`, `json_decode`, `json_valid`) and
+templates (`template_dir`, `render`, `render_string`).
 
 ```c
 {{#include ../../../examples/net.spn}}

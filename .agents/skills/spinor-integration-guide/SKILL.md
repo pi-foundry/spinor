@@ -30,7 +30,7 @@ spinor = { git = "https://github.com/pi-foundry/spinor", branch = "wip" }
 
 Once released: `spinor = "0.1"`.
 
-Platform: **x86-64 only** (Linux, macOS). Other CPUs fail to compile with a
+Platform: **x86-64 Unix only** (tested on Linux). Other CPUs fail to compile with a
 clear message. Rust 1.88 or newer.
 
 <!-- ANCHOR: api -->

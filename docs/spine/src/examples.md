@@ -30,6 +30,7 @@ saved copy next to it.
 | `sync.spn` | `WaitGroup` and `Mutex`. |
 | `constants.spn` | Top-level constants, local ones, and the stdlib's (`EOF`, `M_PI`, `stdout`). |
 | `files.spn` | Files and folders: `fopen`, `fprintf`, `fscanf`, `fgets` and PHP's file functions. |
+| `toolbox.spn` | Time zones, RFC 3339, calendar arithmetic, URLs, base64, hashes and statistics. |
 | `net.spn` | A TCP echo server and its client, and a read deadline. |
 
 ## Web applications

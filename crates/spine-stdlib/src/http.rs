@@ -1036,39 +1036,6 @@ fn http_request(ctx: &mut Ctx, args: Vec<Value>) -> Result {
     )
 }
 
-// URL encoding, as PHP's urlencode and urldecode.
-
-fn urlencode(_: &mut Ctx, args: Vec<Value>) -> Result {
-    let encoded: String = form_urlencoded::byte_serialize(text(&args[0]).as_bytes()).collect();
-    // PHP keeps only letters, digits and -_. as they are; form_urlencoded
-    // also keeps `*`.
-    Ok(string(encoded.replace('*', "%2A")))
-}
-
-fn urldecode(_: &mut Ctx, args: Vec<Value>) -> Result {
-    let s = text(&args[0]).as_bytes();
-    let mut out = Vec::with_capacity(s.len());
-    let mut i = 0;
-    while i < s.len() {
-        match s[i] {
-            b'+' => out.push(b' '),
-            b'%' if i + 2 < s.len() => {
-                let hex = std::str::from_utf8(&s[i + 1..i + 3]).ok();
-                match hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                    Some(b) => {
-                        out.push(b);
-                        i += 2;
-                    }
-                    None => out.push(b'%'),
-                }
-            }
-            b => out.push(b),
-        }
-        i += 1;
-    }
-    Ok(string(String::from_utf8_lossy(&out).as_ref()))
-}
-
 pub fn add(lib: &mut Library) {
     lib.handle("HttpServer")
         .prelude(PRELUDE)
@@ -1103,6 +1070,5 @@ pub fn add(lib: &mut Library) {
             "http_request(method string, url string, headers dict string string, body string, timeout_ms int) HttpResponse",
             http_request,
         )
-        .func("urlencode(s string) string", urlencode)
-        .func("urldecode(s string) string", urldecode);
+;
 }
