@@ -1,0 +1,42 @@
+// Numbers and characters, the C way: int, float and char, with casts and
+// bitwise operators. An int becomes a float, and a char an int, without a
+// cast where C would convert them; the other way needs a cast.
+
+struct Reading {
+    string place;
+    float celsius;
+}
+
+func fahrenheit(c float) float {
+    return c * 9 / 5 + 32;
+}
+
+// Caesar cipher on lowercase letters: chars are numbers too.
+func shift(c char, by int) char {
+    if (c < 'a' || c > 'z') {
+        return c;
+    }
+    return (char) ('a' + (c - 'a' + by) % 26);
+}
+
+func main() {
+    Reading r = Reading{place: "Lima", celsius: 19.5};
+    print(r.place, fahrenheit(r.celsius));
+    print("integer division", 7 / 2, "float division", 7 / 2.0);
+    print("truncated", (int) 9.99, (int) -9.99, "as text", (string) 2.5);
+
+    // Strings cannot be indexed yet, so the word is spelled one char at a time.
+    char c1 = 's';
+    char c2 = 'p';
+    char c3 = 'i';
+    char c4 = 'n';
+    char c5 = 'e';
+    print("rot13:", shift(c1, 13), shift(c2, 13), shift(c3, 13), shift(c4, 13), shift(c5, 13));
+
+    int flags = 0;
+    flags = flags | (1 << 3) | 1;
+    print("flags", flags, "bit 3 set:", (flags & 8) != 0, "low byte", 0x1F2 & 0xFF);
+    print("xor swap", 5 ^ 3, "not", ~5, "halves", -32 >> 1);
+    print("ascii", (int) 'A', (char) 97, 'z' - 'a' + 1);
+    return;
+}

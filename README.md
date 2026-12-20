@@ -88,7 +88,8 @@ func main() {
 
 The rules in short:
 
-- **Types:** `int`, `bool`, `string`, `chan T`, and structs.
+- **Types:** `int`, `float`, `char`, `bool`, `string`, `chan T`, and
+  structs. Numbers convert as in C, and casts like `(int) x` do the rest.
 - **Values everywhere:** assigning, passing, `spin` arguments and channel
   sends all make copies. Only channels are shared. So spins on different
   threads never share data they could both change.

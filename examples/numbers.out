@@ -1,0 +1,7 @@
+Lima 67.1
+integer division 3 float division 3.5
+truncated 9 -9 as text 2.5
+rot13: f c v a r
+flags 9 bit 3 set: true low byte 242
+xor swap 6 not -6 halves -16
+ascii 65 a 26

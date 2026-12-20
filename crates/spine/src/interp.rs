@@ -174,6 +174,8 @@ impl Interp {
     fn zero(&self, ty: &Type) -> Value {
         match ty {
             Type::Int => Value::Int(0),
+            Type::Float => Value::Float(0.0),
+            Type::Char => Value::Char('\0'),
             Type::Bool => Value::Bool(false),
             Type::Str => Value::Str("".into()),
             // The checker rejects channels without a value; this is only
@@ -484,6 +486,9 @@ impl Interp {
     fn expr(&self, expr: &Expr, scopes: &mut Vec<Scope>) -> Result<Value, RuntimeError> {
         match expr {
             Expr::Int(n, _) => Ok(Value::Int(*n)),
+            Expr::Float(x, _) => Ok(Value::Float(*x)),
+            Expr::Char(c, _) => Ok(Value::Char(*c)),
+            Expr::Cast { to, expr, pos } => cast(self.expr(expr, scopes)?, to, *pos),
             Expr::Str(s, _) => Ok(Value::Str(s.clone())),
             Expr::Bool(b, _) => Ok(Value::Bool(*b)),
             Expr::Var { name, pos } => match scopes.iter().rev().find_map(|s| s.get(name)) {
@@ -528,7 +533,9 @@ impl Interp {
                     Some(v) => Ok(Value::Int(v)),
                     None => err(*pos, "integer overflow"),
                 },
+                (UnaryOp::Neg, Value::Float(x)) => Ok(Value::Float(-x)),
                 (UnaryOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
+                (UnaryOp::BitNot, Value::Int(n)) => Ok(Value::Int(!n)),
                 (_, v) => err(*pos, format!("cannot apply {op:?} to a {}", v.type_name())),
             },
             Expr::Recv { chan, elem, pos } => match self.expr(chan, scopes)? {
@@ -569,6 +576,49 @@ impl Interp {
 }
 
 /// Binary operators other than `&&` and `||`. Pure.
+/// `(T) value`. The checker allows only the casts handled here.
+fn cast(value: Value, to: &Type, pos: Pos) -> Result<Value, RuntimeError> {
+    let out = match (value, to) {
+        (v @ Value::Int(_), Type::Int)
+        | (v @ Value::Float(_), Type::Float)
+        | (v @ Value::Char(_), Type::Char)
+        | (v @ Value::Bool(_), Type::Bool)
+        | (v @ Value::Str(_), Type::Str) => v,
+        (Value::Int(n), Type::Float) => Value::Float(n as f64),
+        (Value::Char(c), Type::Int) => Value::Int(i64::from(u32::from(c))),
+        (Value::Char(c), Type::Float) => Value::Float(f64::from(u32::from(c))),
+        (Value::Bool(b), Type::Int) => Value::Int(i64::from(b)),
+        // Like C, toward zero; unlike C, a value that does not fit is an error.
+        (Value::Float(x), Type::Int) => Value::Int(float_to_int(x, pos)?),
+        (Value::Int(n), Type::Char) => Value::Char(int_to_char(n, pos)?),
+        (Value::Float(x), Type::Char) => Value::Char(int_to_char(float_to_int(x, pos)?, pos)?),
+        (v @ (Value::Int(_) | Value::Float(_) | Value::Char(_) | Value::Bool(_)), Type::Str) => {
+            Value::Str(v.to_string().into())
+        }
+        (v, to) => return err(pos, format!("cannot cast a {} to {to}", v.type_name())),
+    };
+    Ok(out)
+}
+
+fn float_to_int(x: f64, pos: Pos) -> Result<i64, RuntimeError> {
+    let t = x.trunc();
+    // 2^63 is exactly representable; anything at or above it does not fit.
+    if !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&t) {
+        return err(pos, format!("{x:?} does not fit in an int"));
+    }
+    Ok(t as i64)
+}
+
+fn int_to_char(n: i64, pos: Pos) -> Result<char, RuntimeError> {
+    u32::try_from(n)
+        .ok()
+        .and_then(char::from_u32)
+        .ok_or_else(|| RuntimeError {
+            msg: format!("{n} is not a character"),
+            pos,
+        })
+}
+
 fn binary(op: BinaryOp, l: Value, r: Value, pos: Pos) -> Result<Value, RuntimeError> {
     use BinaryOp::*;
     let overflow = || RuntimeError {
@@ -593,9 +643,39 @@ fn binary(op: BinaryOp, l: Value, r: Value, pos: Pos) -> Result<Value, RuntimeEr
                 Le => Ok(Value::Bool(a <= b)),
                 Gt => Ok(Value::Bool(a > b)),
                 Ge => Ok(Value::Bool(a >= b)),
+                BitAnd => Ok(Value::Int(a & b)),
+                BitOr => Ok(Value::Int(a | b)),
+                BitXor => Ok(Value::Int(a ^ b)),
+                Shl | Shr => {
+                    let Ok(by @ 0..=63) = u32::try_from(b) else {
+                        return err(pos, format!("shift by {b} is out of range (0 to 63)"));
+                    };
+                    Ok(Value::Int(if op == Shl { a << by } else { a >> by }))
+                }
                 Eq | Ne | And | Or => unreachable!("handled above"),
             }
         }
+        // Floats follow IEEE 754, as C does: 1.0 / 0.0 is inf.
+        (_, Value::Float(a), Value::Float(b)) => {
+            let (a, b) = (*a, *b);
+            match op {
+                Add => Ok(Value::Float(a + b)),
+                Sub => Ok(Value::Float(a - b)),
+                Mul => Ok(Value::Float(a * b)),
+                Div => Ok(Value::Float(a / b)),
+                Lt => Ok(Value::Bool(a < b)),
+                Le => Ok(Value::Bool(a <= b)),
+                Gt => Ok(Value::Bool(a > b)),
+                Ge => Ok(Value::Bool(a >= b)),
+                _ => err(pos, format!("cannot use `{op}` on floats")),
+            }
+        }
+        (Lt | Le | Gt | Ge, Value::Char(a), Value::Char(b)) => Ok(Value::Bool(match op {
+            Lt => a < b,
+            Le => a <= b,
+            Gt => a > b,
+            _ => a >= b,
+        })),
         _ => err(
             pos,
             format!(

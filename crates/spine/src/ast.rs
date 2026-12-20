@@ -11,10 +11,12 @@ pub struct Program {
     pub functions: Vec<Function>,
 }
 
-/// `int`, `bool`, `string`, `chan T`, or a struct name.
+/// `int`, `float`, `char`, `bool`, `string`, `chan T`, or a struct name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Type {
     Int,
+    Float,
+    Char,
     Bool,
     Str,
     Chan(Box<Type>),
@@ -25,6 +27,8 @@ impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Type::Int => f.write_str("int"),
+            Type::Float => f.write_str("float"),
+            Type::Char => f.write_str("char"),
             Type::Bool => f.write_str("bool"),
             Type::Str => f.write_str("string"),
             Type::Chan(elem) => write!(f, "chan {elem}"),
@@ -136,6 +140,8 @@ pub struct Call {
 pub enum UnaryOp {
     Neg,
     Not,
+    /// `~`, bitwise not.
+    BitNot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +159,11 @@ pub enum BinaryOp {
     Ge,
     And,
     Or,
+    BitAnd,
+    BitOr,
+    BitXor,
+    Shl,
+    Shr,
 }
 
 impl fmt::Display for BinaryOp {
@@ -171,6 +182,11 @@ impl fmt::Display for BinaryOp {
             BinaryOp::Ge => ">=",
             BinaryOp::And => "&&",
             BinaryOp::Or => "||",
+            BinaryOp::BitAnd => "&",
+            BinaryOp::BitOr => "|",
+            BinaryOp::BitXor => "^",
+            BinaryOp::Shl => "<<",
+            BinaryOp::Shr => ">>",
         };
         f.write_str(s)
     }
@@ -179,6 +195,8 @@ impl fmt::Display for BinaryOp {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Int(i64, Pos),
+    Float(f64, Pos),
+    Char(char, Pos),
     Str(Arc<str>, Pos),
     Bool(bool, Pos),
     Var {
@@ -216,6 +234,13 @@ pub enum Expr {
         right: Box<Expr>,
         pos: Pos,
     },
+    /// `(float) n`. The checker also adds casts where C converts on its
+    /// own: an int used as a float, a char used as an int.
+    Cast {
+        to: Type,
+        expr: Box<Expr>,
+        pos: Pos,
+    },
 }
 
 impl Expr {
@@ -226,9 +251,14 @@ impl Expr {
             | Expr::StructLit { pos, .. }
             | Expr::Unary { pos, .. }
             | Expr::Recv { pos, .. }
-            | Expr::Binary { pos, .. } => *pos,
+            | Expr::Binary { pos, .. }
+            | Expr::Cast { pos, .. } => *pos,
             Expr::Call(call) => call.pos,
-            Expr::Int(_, pos) | Expr::Str(_, pos) | Expr::Bool(_, pos) => *pos,
+            Expr::Int(_, pos)
+            | Expr::Float(_, pos)
+            | Expr::Char(_, pos)
+            | Expr::Str(_, pos)
+            | Expr::Bool(_, pos) => *pos,
         }
     }
 }

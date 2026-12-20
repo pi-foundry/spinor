@@ -181,7 +181,7 @@ impl Checker {
     /// channel cannot: it must be made with `chan(n)`.
     fn has_zero(&self, ty: &Type) -> bool {
         match ty {
-            Type::Int | Type::Bool | Type::Str => true,
+            Type::Int | Type::Float | Type::Char | Type::Bool | Type::Str => true,
             Type::Chan(_) => false,
             // An unknown struct is reported elsewhere; don't add a second error.
             Type::Struct(name) => self
@@ -372,6 +372,17 @@ impl Checker {
         let pos = expr.pos();
         match self.expr(expr, Some(want)) {
             Some(Ty::Of(got)) if &got == want => {}
+            // C's quiet conversions: an int where a float is wanted, a
+            // char where an int is wanted.
+            Some(Ty::Of(got)) if widens(&got, want) => cast_in_place(expr, want.clone()),
+            Some(Ty::Of(got)) if cast_allowed(&got, want) && is_number(want) => self.err(
+                pos,
+                format!(
+                    "expected {}, found {} (convert it with a cast: `({want}) ...`)",
+                    a(want),
+                    a(&got)
+                ),
+            ),
             Some(Ty::Of(got)) => self.err(pos, format!("expected {}, found {}", a(want), a(&got))),
             Some(Ty::Void) => self.err(
                 pos,
@@ -397,6 +408,8 @@ impl Checker {
     fn expr(&mut self, expr: &mut Expr, hint: Option<&Type>) -> Option<Ty> {
         let ty = match expr {
             Expr::Int(..) => Type::Int,
+            Expr::Float(..) => Type::Float,
+            Expr::Char(..) => Type::Char,
             Expr::Str(..) => Type::Str,
             Expr::Bool(..) => Type::Bool,
             Expr::Var { name, pos } => match self.lookup(name) {
@@ -434,14 +447,31 @@ impl Checker {
                 }
                 Type::Struct(name.clone())
             }
-            Expr::Unary { op, expr, .. } => {
-                let want = if *op == UnaryOp::Neg {
-                    Type::Int
-                } else {
-                    Type::Bool
-                };
-                self.expect(expr, &want);
-                want
+            Expr::Unary { op, expr, pos } => {
+                let pos = *pos;
+                match op {
+                    UnaryOp::Not => {
+                        self.expect(expr, &Type::Bool);
+                        Type::Bool
+                    }
+                    UnaryOp::Neg => {
+                        let t = self.number(expr)?;
+                        if t == Type::Float {
+                            Type::Float
+                        } else {
+                            Type::Int
+                        }
+                    }
+                    UnaryOp::BitNot => self.int_operand(expr, "~", pos)?,
+                }
+            }
+            Expr::Cast { to, expr, pos } => {
+                let from = self.value(expr, None)?;
+                if !cast_allowed(&from, to) {
+                    self.err(*pos, format!("cannot cast {} to {}", a(&from), a(to)));
+                    return None;
+                }
+                to.clone()
             }
             Expr::Recv { chan, elem, pos } => match self.value(chan, None)? {
                 Type::Chan(t) => {
@@ -473,33 +503,126 @@ impl Checker {
                         let l = self.value(left, None)?;
                         let r = self.value(right, Some(&l))?;
                         if l != r {
-                            self.err(pos, format!("cannot compare {} with {}", a(&l), a(&r)));
+                            if is_number(&l) && is_number(&r) {
+                                self.promote(left, &l, right, &r);
+                            } else {
+                                self.err(pos, format!("cannot compare {} with {}", a(&l), a(&r)));
+                            }
                         }
                         Type::Bool
                     }
                     BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
-                        self.expect(left, &Type::Int);
-                        self.expect(right, &Type::Int);
+                        let l = self.value(left, None)?;
+                        let r = self.value(right, None)?;
+                        // Two chars compare as chars; other numbers as numbers.
+                        if !(l == Type::Char && r == Type::Char) {
+                            self.arith(left, l, right, r, *op, pos)?;
+                        }
                         Type::Bool
                     }
                     BinaryOp::Add => {
                         let l = self.value(left, None)?;
-                        if l != Type::Int && l != Type::Str {
-                            self.err(pos, format!("`+` needs ints or strings, found {}", a(&l)));
-                            return None;
+                        if l == Type::Str {
+                            self.expect(right, &Type::Str);
+                            Type::Str
+                        } else {
+                            let r = self.value(right, None)?;
+                            self.arith(left, l, right, r, *op, pos)?
                         }
-                        self.expect(right, &l);
-                        l
                     }
-                    BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
-                        self.expect(left, &Type::Int);
-                        self.expect(right, &Type::Int);
+                    BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div => {
+                        let l = self.value(left, None)?;
+                        let r = self.value(right, None)?;
+                        self.arith(left, l, right, r, *op, pos)?
+                    }
+                    BinaryOp::Rem
+                    | BinaryOp::BitAnd
+                    | BinaryOp::BitOr
+                    | BinaryOp::BitXor
+                    | BinaryOp::Shl
+                    | BinaryOp::Shr => {
+                        let name = op.to_string();
+                        let l = self.int_operand(left, &name, pos);
+                        let r = self.int_operand(right, &name, pos);
+                        l?;
+                        r?;
                         Type::Int
                     }
                 }
             }
         };
         Some(Ty::Of(ty))
+    }
+
+    /// The type of an operand that must be a number (`int`, `float` or
+    /// `char`); a char is used as an int.
+    fn number(&mut self, expr: &mut Expr) -> Option<Type> {
+        let pos = expr.pos();
+        let t = self.value(expr, None)?;
+        match t {
+            Type::Int | Type::Float => Some(t),
+            Type::Char => {
+                cast_in_place(expr, Type::Int);
+                Some(Type::Int)
+            }
+            other => {
+                self.err(pos, format!("expected a number, found {}", a(&other)));
+                None
+            }
+        }
+    }
+
+    /// An operand of `%`, `~`, `&`, `|`, `^`, `<<` or `>>`: an int, or a
+    /// char used as an int.
+    fn int_operand(&mut self, expr: &mut Expr, op: &str, pos: Pos) -> Option<Type> {
+        let t = self.value(expr, None)?;
+        match t {
+            Type::Int => Some(Type::Int),
+            Type::Char => {
+                cast_in_place(expr, Type::Int);
+                Some(Type::Int)
+            }
+            other => {
+                self.err(pos, format!("`{op}` needs ints, found {}", a(&other)));
+                None
+            }
+        }
+    }
+
+    /// Arithmetic on two numbers, as in C: chars count as ints, and an int
+    /// next to a float becomes a float. Returns the result type.
+    fn arith(
+        &mut self,
+        left: &mut Expr,
+        l: Type,
+        right: &mut Expr,
+        r: Type,
+        op: BinaryOp,
+        pos: Pos,
+    ) -> Option<Type> {
+        for t in [&l, &r] {
+            if !is_number(t) {
+                self.err(pos, format!("`{op}` needs numbers, found {}", a(t)));
+                return None;
+            }
+        }
+        Some(self.promote(left, &l, right, &r))
+    }
+
+    /// Bring two numbers to one type: float if either is a float, else int.
+    fn promote(&mut self, left: &mut Expr, l: &Type, right: &mut Expr, r: &Type) -> Type {
+        let to = if *l == Type::Float || *r == Type::Float {
+            Type::Float
+        } else {
+            Type::Int
+        };
+        if *l != to {
+            cast_in_place(left, to.clone());
+        }
+        if *r != to {
+            cast_in_place(right, to.clone());
+        }
+        to
     }
 
     fn arity(&mut self, call: &Call, n: usize) -> bool {
@@ -628,6 +751,38 @@ pub fn as_place(expr: &Expr) -> Option<Place> {
 
 /// Go's "terminating statement": the last statement returns on every path.
 /// A `while (true)` counts, because Spine has no `break`.
+fn is_number(t: &Type) -> bool {
+    matches!(t, Type::Int | Type::Float | Type::Char)
+}
+
+/// Conversions C makes without a cast.
+fn widens(from: &Type, to: &Type) -> bool {
+    matches!(
+        (from, to),
+        (Type::Int, Type::Float) | (Type::Char, Type::Int) | (Type::Char, Type::Float)
+    )
+}
+
+/// Casts `(T) x` that Spine allows: between numbers, a bool to an int,
+/// and any simple value to a string.
+fn cast_allowed(from: &Type, to: &Type) -> bool {
+    from == to
+        || (is_number(from) && is_number(to))
+        || (*from == Type::Bool && *to == Type::Int)
+        || (*to == Type::Str && (is_number(from) || *from == Type::Bool))
+}
+
+/// Wrap `expr` in a cast to `to`, in place.
+fn cast_in_place(expr: &mut Expr, to: Type) {
+    let pos = expr.pos();
+    let inner = std::mem::replace(expr, Expr::Bool(false, pos));
+    *expr = Expr::Cast {
+        to,
+        expr: Box::new(inner),
+        pos,
+    };
+}
+
 fn terminates(stmts: &[Stmt]) -> bool {
     match stmts.last() {
         Some(Stmt::Return { .. }) => true,
@@ -865,6 +1020,44 @@ mod tests {
         assert_eq!(
             errors("func f() int { for (;;) { while (true) { break; } } } func main() { return; }"),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn numbers_convert_like_c() {
+        let good = r#"
+            func half(x float) float { return x / 2; }
+            func main() {
+                float f = 3;
+                int i = 'a';
+                char c = (char) (i + 1);
+                print(half(5), f * i, c - 'a', 'b' > c, 1 == 1.0, (string) 1.5);
+                print(1 << 3 | 1, ~i & 0xFF, (int) 2.7, (float) 'x', (int) true);
+                return;
+            }"#;
+        assert_eq!(errors(good), Vec::<String>::new());
+        assert_eq!(
+            errors("func main() { char c = 65; return; }"),
+            vec!["expected a char, found an int (convert it with a cast: `(char) ...`)"]
+        );
+        assert_eq!(
+            errors("func main() { int i = 2.5; return; }"),
+            vec!["expected an int, found a float (convert it with a cast: `(int) ...`)"]
+        );
+        assert_eq!(
+            errors("func main() { print(2.5 % 2, 1.5 << 1); return; }"),
+            vec![
+                "`%` needs ints, found a float",
+                "`<<` needs ints, found a float"
+            ]
+        );
+        assert_eq!(
+            errors("func main() { print((bool) 1, 1 + \"a\", true < false); return; }"),
+            vec![
+                "cannot cast an int to a bool",
+                "`+` needs numbers, found a string",
+                "`<` needs numbers, found a bool"
+            ]
         );
     }
 }

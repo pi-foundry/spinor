@@ -73,8 +73,16 @@ Comments are `// ...` and `/* ... */`.
 with a capital letter (`Point`). Everything else (functions, variables,
 parameters, fields) must start with a lowercase letter or `_`.
 
-**Types.** `int` (64-bit signed), `bool`, `string`, `chan T` (any `T`,
-including structs and `chan chan int`), and structs.
+**Types.** `int` (64-bit signed), `float` (64-bit), `char` (one Unicode
+character), `bool`, `string`, `chan T` (any `T`, including structs and
+`chan chan int`), and structs.
+
+**Numbers, as in C.** An `int` turns into a `float`, and a `char` into an
+`int`, wherever C would convert them on its own: `float f = 3;`,
+`int i = 'a';`, `x / 2` with a float `x`. Going the other way needs a
+cast: `(int) 2.7` (gives `2`, toward zero), `(char) 98`, `(float) n`.
+`(int) true` gives `1`, and `(string) x` turns an int, float, char or bool
+into text.
 
 **Structs.**
 
@@ -110,7 +118,7 @@ Point p;               // zero value: Point{x: 0, y: 0}
 chan int c = chan(4);  // channels have no zero value: always give one
 ```
 
-Zero values: `0`, `false`, `""`, and structs of zeros. A struct with a
+Zero values: `0`, `0.0`, `'\0'`, `false`, `""`, and structs of zeros. A struct with a
 `chan` field has no zero value either, so it needs a literal that sets the
 channel. A name cannot be declared twice in the same block; an inner block
 may reuse it.
@@ -141,16 +149,22 @@ declared in a `for` header belongs to the loop. There is no `++`: write
 `i = i + 1`. Conditions must be
 `bool` (no integers as conditions).
 
-**Expressions**, lowest precedence first: `||`, `&&`, `== !=`,
-`< <= > >=`, `+ -`, `* / %`, then unary `! - <-`, then field access `.`.
-`&&` and `||` short-circuit.
+**Expressions**, lowest precedence first, as in C: `||`, `&&`, `|`, `^`,
+`&`, `== !=`, `< <= > >=`, `<< >>`, `+ -`, `* / %`, then unary
+`! - ~ <-` and casts `(int) x`, then field access `.`. `&&` and `||`
+short-circuit.
 
-- `+` works on two ints or two strings (concatenation). Other arithmetic
-  and comparisons (`<` and friends) are ints only.
+- `+ - * /` work on numbers; an int next to a float makes a float, so
+  `7 / 2` is `3` and `7 / 2.0` is `3.5`. `+` also joins two strings.
+- `%`, `& | ^ ~ << >>` need ints (or chars, used as ints).
+- `<` and friends compare numbers, or two chars.
 - `==` and `!=` compare two values of the same type, including strings
-  and structs.
-- Literals: `42`, `true`, `false`, `"text"` with escapes `\n \t \\ \"`.
-- There is no int-to-string conversion. Use `print("n =", n)` instead.
+  and structs; an int and a float compare as floats.
+- Floats follow IEEE 754 like C: `1.0 / 0.0` prints `inf`.
+- Literals: `42`, `1_000`, `0xFF`, `3.25`, `1e-3`, `'a'`, `true`,
+  `false`, `"text"`. Escapes in strings and chars: `\n \t \r \0 \\ \" \'`.
+- `print` shows floats always with a dot or an exponent: `2.0`, `0.1`,
+  `1e300`.
 
 ## Built-in functions
 
@@ -194,7 +208,9 @@ You cannot define a function named like a built-in.
 
 ## Runtime errors
 
-Exit code `2` with a position: `division by zero`, `integer overflow`,
+Exit code `2` with a position: `division by zero` (ints only),
+`integer overflow`, a shift by less than 0 or more than 63, a cast that
+does not fit (`(int) 1e30`, `(char) -1`),
 `send on closed channel`, a second `close`, `sleep` or `chan` with a
 negative number, and `stack overflow in a call to `f`` (each spin has an
 8 MiB stack; deep recursion stops cleanly before it runs out).

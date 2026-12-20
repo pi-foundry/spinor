@@ -6,7 +6,7 @@
 //! program  = (struct | function)*
 //! struct   = "struct" Name "{" (type name ";")* "}"
 //! function = "func" name "(" (name type ("," name type)*)? ")" type? block
-//! type     = "int" | "bool" | "string" | "chan" type | Name
+//! type     = "int" | "float" | "char" | "bool" | "string" | "chan" type | Name
 //! block    = "{" stmt* "}"
 //! stmt     = simple ";"
 //!          | "if" "(" expr ")" block ("else" (block | if))?
@@ -16,12 +16,15 @@
 //!          | "spin" call ";" | "yield" ";" | block
 //! simple   = type name ("=" expr)? | place "=" expr | expr "<-" expr | expr
 //! place    = name ("." name)*
-//! expr     = or;  or = and ("||" and)*;  and = eq ("&&" eq)*
-//! eq       = cmp (("==" | "!=") cmp)*;  cmp = sum (("<" | "<=" | ">" | ">=") sum)*
+//! expr     = or;  or = and ("||" and)*;  and = bor ("&&" bor)*
+//! bor      = bxor ("|" bxor)*;  bxor = band ("^" band)*;  band = eq ("&" eq)*
+//! eq       = cmp (("==" | "!=") cmp)*;  cmp = shift (("<" | "<=" | ">" | ">=") shift)*
+//! shift    = sum (("<<" | ">>") sum)*
 //! sum      = term (("+" | "-") term)*;  term = unary (("*" | "/" | "%") unary)*
-//! unary    = ("!" | "-" | "<-") unary | postfix
+//! unary    = ("!" | "-" | "~" | "<-") unary | "(" scalar ")" unary | postfix
+//! scalar   = "int" | "float" | "char" | "bool" | "string"
 //! postfix  = primary ("." name)*
-//! primary  = INT | STRING | "true" | "false" | name | call | "chan" "(" expr ")"
+//! primary  = INT | FLOAT | CHAR | STRING | "true" | "false" | name | call | "chan" "(" expr ")"
 //!          | Name "{" (name ":" expr ("," name ":" expr)* ","?)? "}" | "(" expr ")"
 //! ```
 //!
@@ -152,7 +155,7 @@ impl Parser {
     /// Whether a type starts here (used to spot declarations).
     fn at_type(&self) -> bool {
         match self.peek() {
-            Tok::IntType | Tok::BoolType | Tok::StringType => true,
+            Tok::IntType | Tok::FloatType | Tok::CharType | Tok::BoolType | Tok::StringType => true,
             // `chan int c` is a type; `chan(0)` is the constructor.
             Tok::Chan => self.peek_at(1) != &Tok::LParen,
             // `Point p` is a declaration; `Point{...}` is a struct literal.
@@ -165,6 +168,8 @@ impl Parser {
         let pos = self.pos();
         let ty = match self.peek().clone() {
             Tok::IntType => Type::Int,
+            Tok::FloatType => Type::Float,
+            Tok::CharType => Type::Char,
             Tok::BoolType => Type::Bool,
             Tok::StringType => Type::Str,
             Tok::Chan => {
@@ -181,8 +186,10 @@ impl Parser {
                 });
             }
             _ => {
-                return Err(self
-                    .error("expected a type (int, bool, string, chan T or a struct name)".into()));
+                return Err(self.error(
+                    "expected a type (int, float, char, bool, string, chan T or a struct name)"
+                        .into(),
+                ));
             }
         };
         self.advance();
@@ -469,6 +476,9 @@ impl Parser {
         const LEVELS: &[&[(Tok, BinaryOp)]] = &[
             &[(Tok::OrOr, BinaryOp::Or)],
             &[(Tok::AndAnd, BinaryOp::And)],
+            &[(Tok::Pipe, BinaryOp::BitOr)],
+            &[(Tok::Caret, BinaryOp::BitXor)],
+            &[(Tok::Amp, BinaryOp::BitAnd)],
             &[(Tok::Eq, BinaryOp::Eq), (Tok::Ne, BinaryOp::Ne)],
             &[
                 (Tok::Lt, BinaryOp::Lt),
@@ -476,6 +486,7 @@ impl Parser {
                 (Tok::Gt, BinaryOp::Gt),
                 (Tok::Ge, BinaryOp::Ge),
             ],
+            &[(Tok::Shl, BinaryOp::Shl), (Tok::Shr, BinaryOp::Shr)],
             &[(Tok::Plus, BinaryOp::Add), (Tok::Minus, BinaryOp::Sub)],
             &[
                 (Tok::Star, BinaryOp::Mul),
@@ -508,6 +519,19 @@ impl Parser {
         let op = match self.peek() {
             Tok::Bang => UnaryOp::Not,
             Tok::Minus => UnaryOp::Neg,
+            Tok::Tilde => UnaryOp::BitNot,
+            // `(float) n`: a cast to one of the simple types.
+            Tok::LParen if self.at_cast() => {
+                self.advance();
+                let to = self.ty()?;
+                self.expect(Tok::RParen, "after the type in a cast")?;
+                let expr = self.unary()?;
+                return Ok(Expr::Cast {
+                    to,
+                    expr: Box::new(expr),
+                    pos,
+                });
+            }
             Tok::Arrow => {
                 self.advance();
                 let chan = self.unary()?;
@@ -526,6 +550,14 @@ impl Parser {
             expr: Box::new(expr),
             pos,
         })
+    }
+
+    /// `(int)`, `(float)`, `(char)`, `(bool)` or `(string)` starts a cast.
+    fn at_cast(&self) -> bool {
+        matches!(
+            self.peek_at(1),
+            Tok::IntType | Tok::FloatType | Tok::CharType | Tok::BoolType | Tok::StringType
+        ) && self.peek_at(2) == &Tok::RParen
     }
 
     fn postfix(&mut self) -> PResult<Expr> {
@@ -547,6 +579,8 @@ impl Parser {
         let pos = self.pos();
         let expr = match self.peek().clone() {
             Tok::Int(n) => Expr::Int(n, pos),
+            Tok::Float(x) => Expr::Float(x, pos),
+            Tok::Char(c) => Expr::Char(c, pos),
             Tok::Str(s) => Expr::Str(Arc::from(s.as_str()), pos),
             Tok::True => Expr::Bool(true, pos),
             Tok::False => Expr::Bool(false, pos),

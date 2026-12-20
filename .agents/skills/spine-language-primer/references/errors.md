@@ -18,6 +18,9 @@ error it finds, not only the first one.
 | ``` `c` needs a value: a chan int has no zero value ``` | Initialize it: `chan int c = chan(0);`. The same applies to a struct that has a `chan` field: build it with a literal. |
 | `cannot tell what this channel carries; declare it first` | `chan(n)` needs a `chan T` type from context. Declare a variable or pass it to a `chan T` parameter. |
 | `expected a bool, found an int` | Conditions must be `bool`: write `if (n != 0)`, not `if (n)`. |
+| ``expected a char, found an int (convert it with a cast: `(char) ...`)`` | Narrowing needs a cast: `char c = (char) n;`. The same for a float into an int. |
+| `` `%` needs ints, found a float `` | `%` and the bitwise operators work on ints only. Use `(int)`, or the stdlib's `fmod` once it exists. |
+| ``cannot cast an int to a bool`` | Compare instead: `n != 0`. |
 | `expected a string, found an int` (on `+`) | There is no number-to-string conversion. Use `print("n =", n)`. |
 | ``undeclared variable `x` `` | Declare it with a type first: `int x = 3;`. |
 | ``` `x` is already declared in this block ``` | Use assignment `x = ...;`, or another name. |
@@ -37,6 +40,8 @@ Printed as `FILE.spn: runtime error at LINE:COL: message`.
 | --- | --- |
 | `division by zero` | `/` or `%` by `0`. |
 | `integer overflow` | An `int` result outside 64 bits. |
+| `shift by N is out of range (0 to 63)` | A `<<` or `>>` by a negative amount or by 64 or more. |
+| `1e30 does not fit in an int` / `-1 is not a character` | A cast whose value has no place in the target type. |
 | `send on closed channel` | A `c <- v` after `close(c)`. Only the sender should close, and only once it is done. |
 | `close of closed channel` | `close(c)` twice. |
 | ``stack overflow in a call to `f` `` | Recursion too deep for the 8 MiB spin stack. Use a loop. |

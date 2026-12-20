@@ -15,6 +15,8 @@ pub struct StructInfo {
 #[derive(Clone)]
 pub enum Value {
     Int(i64),
+    Float(f64),
+    Char(char),
     Bool(bool),
     Str(Arc<str>),
     Chan(spinor::Chan<Value>),
@@ -25,6 +27,8 @@ impl Value {
     pub fn type_name(&self) -> String {
         match self {
             Value::Int(_) => "int".into(),
+            Value::Float(_) => "float".into(),
+            Value::Char(_) => "char".into(),
             Value::Bool(_) => "bool".into(),
             Value::Str(_) => "string".into(),
             Value::Chan(_) => "chan".into(),
@@ -36,6 +40,8 @@ impl Value {
     pub fn equals(&self, other: &Value) -> bool {
         match (self, other) {
             (Value::Int(a), Value::Int(b)) => a == b,
+            (Value::Float(a), Value::Float(b)) => a == b,
+            (Value::Char(a), Value::Char(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::Str(a), Value::Str(b)) => a == b,
             (Value::Chan(a), Value::Chan(b)) => a.same_channel(b),
@@ -73,6 +79,9 @@ impl fmt::Display for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Value::Int(n) => write!(f, "{n}"),
+            // `2.0`, `0.1`, `1e300`, `inf`, `NaN`: always visibly a float.
+            Value::Float(x) => write!(f, "{x:?}"),
+            Value::Char(c) => write!(f, "{c}"),
             Value::Bool(b) => write!(f, "{b}"),
             Value::Str(s) => f.write_str(s),
             Value::Chan(c) => write!(f, "chan({})", c.cap()),
@@ -94,6 +103,7 @@ impl fmt::Debug for Value {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Value::Str(s) => write!(f, "{s:?}"),
+            Value::Char(c) => write!(f, "{c:?}"),
             other => write!(f, "{other}"),
         }
     }
