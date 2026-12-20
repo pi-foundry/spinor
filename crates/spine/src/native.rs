@@ -175,6 +175,9 @@ pub struct Native {
 pub struct Library {
     pub(crate) natives: HashMap<String, Native>,
     pub(crate) prelude: Program,
+    /// Handle types, such as `File`: values only the library's functions
+    /// make, with no fields and no zero value.
+    pub(crate) handles: std::collections::BTreeSet<String>,
 }
 
 impl Library {
@@ -214,6 +217,16 @@ impl Library {
             crate::parser::parse(src).unwrap_or_else(|e| panic!("bad stdlib prelude: {e}"));
         self.prelude.structs.extend(program.structs);
         self.prelude.functions.extend(program.functions);
+        self
+    }
+
+    /// Declare a handle type, such as `File`: programs can name it, pass
+    /// it around and compare it with `==`, but only the library's
+    /// functions make one (as [`crate::value::Handle`] values of this
+    /// kind). A variable of it needs a value, like a channel; use `File?`
+    /// for one that may be empty.
+    pub fn handle(&mut self, name: &str) -> &mut Library {
+        self.handles.insert(name.to_string());
         self
     }
 

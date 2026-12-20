@@ -1,7 +1,9 @@
 //! Runtime values. Everything is a value: assigning, passing to a
 //! function, starting a spin or sending on a channel copies it. Only a
-//! channel is a handle: copies refer to the same channel.
+//! channel and a stdlib [`Handle`] (an open `File`) are shared: copies
+//! refer to the same channel or file.
 
+use std::any::Any;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -12,6 +14,29 @@ use std::sync::Arc;
 pub struct StructInfo {
     pub name: String,
     pub fields: Vec<String>,
+}
+
+/// A stdlib object that a program holds but cannot look inside, such as
+/// an open `File`. Its type is the name a library declared with
+/// [`crate::native::Library::handle`]. Copies refer to the same object.
+#[derive(Clone)]
+pub struct Handle {
+    pub kind: Arc<str>,
+    pub inner: Arc<dyn Any + Send + Sync>,
+}
+
+impl Handle {
+    pub fn new(kind: &str, inner: impl Any + Send + Sync) -> Handle {
+        Handle {
+            kind: kind.into(),
+            inner: Arc::new(inner),
+        }
+    }
+
+    /// The object inside, if it is a `T`.
+    pub fn get<T: Any>(&self) -> Option<&T> {
+        self.inner.downcast_ref()
+    }
 }
 
 #[derive(Clone)]
@@ -29,6 +54,7 @@ pub enum Value {
     List(Arc<Vec<Value>>),
     Dict(Arc<BTreeMap<Key, Value>>),
     Set(Arc<BTreeSet<Key>>),
+    Handle(Handle),
     Nil,
     /// The value being handled by a `catch`, kept so `throw;` can throw it
     /// again. Never visible to a program.
@@ -49,6 +75,7 @@ impl Value {
             Value::List(_) => "list".into(),
             Value::Dict(_) => "dict".into(),
             Value::Set(_) => "set".into(),
+            Value::Handle(h) => h.kind.to_string(),
             Value::Nil => "nil".into(),
             Value::Caught(_) => "caught exception".into(),
         }
@@ -67,6 +94,7 @@ impl Value {
                 a == b && x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.equals(q))
             }
             (Value::Nil, Value::Nil) => true,
+            (Value::Handle(a), Value::Handle(b)) => Arc::ptr_eq(&a.inner, &b.inner),
             (Value::Tuple(x), Value::Tuple(y)) => all_equal(x, y),
             (Value::List(x), Value::List(y)) => all_equal(x, y),
             (Value::Set(x), Value::Set(y)) => x == y,
@@ -147,6 +175,7 @@ impl fmt::Display for Value {
                 f.write_str("}")
             }
             Value::Nil => f.write_str("nil"),
+            Value::Handle(h) => write!(f, "<{}>", h.kind),
             Value::Caught(_) => f.write_str("<caught exception>"),
             Value::Tuple(values) => {
                 f.write_str("(")?;

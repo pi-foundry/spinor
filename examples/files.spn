@@ -1,0 +1,85 @@
+// Files and folders: C's FILE functions on a File handle, and PHP's
+// whole-file and folder functions. Each throws an Error with area "file"
+// when the system refuses. This program works in a folder it makes under
+// the system's temporary folder, and removes it at the end.
+
+func main() {
+    string? tmp = getenv("TMPDIR");
+    string base = "/tmp";
+    if (tmp != nil) {
+        base = (string) tmp;
+    }
+    string dir = $"{base}/spine-files-example";
+    if (file_exists(dir)) {
+        for (string name in scandir(dir)) {
+            remove($"{dir}/{name}");
+        }
+        rmdir(dir);
+    }
+    mkdir(dir);
+    string home = getcwd();
+    chdir(dir);
+    print("working in", basename(getcwd()));
+
+    // Write a small table with fprintf, then read it back with fscanf.
+    File out = fopen("scores.txt", "w");
+    list (string, int) rows = [("ana", 91), ("bruno", 78), ("carla", 85)];
+    for ((string, int) row in rows) {
+        fprintf(out, "%-6s %3d\n", row.0, row.1);
+    }
+    fclose(out);
+    print("scores.txt has", filesize("scores.txt"), "bytes");
+
+    File src = fopen("scores.txt", "r");
+    string name;
+    int score;
+    int total = 0;
+    while (fscanf(src, "%s %d", &name, &score) == 2) {
+        total = total + score;
+    }
+    print("total", total, "| at the end:", feof(src));
+    fclose(src);
+
+    // Line by line: fgets keeps the newline, and gives nil at the end.
+    File again = fopen("scores.txt", "r");
+    int n = 0;
+    string? line = fgets(again);
+    while (line != nil) {
+        n = n + 1;
+        print($"{n}: {trim((string) line)}");
+        line = fgets(again);
+    }
+    fclose(again);
+
+    // Appending, and whole files at once.
+    File log = fopen("log.txt", "a");
+    fputs("first\n", log);
+    fclose(log);
+    log = fopen("log.txt", "a");
+    fputs("second\n", log);
+    fputc('!', log);
+    fclose(log);
+    print(explode("\n", file_get_contents("log.txt")));
+    file_put_contents("notes.md", "# Notes\n");
+    copy("notes.md", "backup.md");
+    rename("backup.md", "old-notes.md");
+    print(scandir("."));
+    print(is_file("notes.md"), is_dir("notes.md"), file_exists("missing.txt"));
+    print(basename("/home/ana/notes.md"), dirname("/home/ana/notes.md"), dirname("notes.md"));
+
+    // A failure is an Error with area "file".
+    try {
+        file_get_contents("missing.txt");
+    } catch (Error e) {
+        print(e.area, "error: cannot read missing.txt");
+    }
+
+    // Clean up.
+    for (string f in scandir(".")) {
+        remove(f);
+    }
+    chdir(home);
+    rmdir(dir);
+    print("removed:", !file_exists(dir));
+    return;
+}

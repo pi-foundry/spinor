@@ -1,0 +1,12 @@
+working in spine-files-example
+scores.txt has 33 bytes
+total 254 | at the end: true
+1: ana     91
+2: bruno   78
+3: carla   85
+["first", "second", "!"]
+["log.txt", "notes.md", "old-notes.md", "scores.txt"]
+true false false
+notes.md /home/ana .
+file error: cannot read missing.txt
+removed: true

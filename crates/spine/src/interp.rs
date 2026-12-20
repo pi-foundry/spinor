@@ -279,6 +279,8 @@ impl Interp {
             Type::Set(_) => Value::Set(Arc::default()),
             // Only in stdlib signatures, never a variable's type.
             Type::Var(_) | Type::Any => Value::Nil,
+            // A handle has no zero value; the checker never asks for one.
+            Type::Struct(name) if !self.0.structs.contains_key(name) => Value::Nil,
             Type::Struct(name) => {
                 let (info, types) = &self.0.structs[name];
                 Value::Struct(

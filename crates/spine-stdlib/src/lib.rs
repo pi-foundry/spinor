@@ -13,6 +13,7 @@
 //! area naming the part of the library (`"math"`, `"file"`, ...).
 
 mod collections;
+mod files;
 mod math;
 mod scan;
 mod stdio;
@@ -29,6 +30,7 @@ pub fn library() -> Library {
     strings::add(&mut lib);
     math::add(&mut lib);
     collections::add(&mut lib);
+    files::add(&mut lib);
     system::add(&mut lib);
     sync::add(&mut lib);
     lib

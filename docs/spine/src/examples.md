@@ -28,3 +28,4 @@ saved copy next to it.
 | `system.spn` | Numbers from text, `rand`, the command line and times. |
 | `helpers.spn` | The list, dict and set helpers. |
 | `sync.spn` | `WaitGroup` and `Mutex`. |
+| `files.spn` | Files and folders: `fopen`, `fprintf`, `fscanf`, `fgets` and PHP's file functions. |

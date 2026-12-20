@@ -26,6 +26,11 @@
     "keys", "values", "items", "sum", "min", "max", "range", "set_union",
     "set_inter", "set_diff",
     "wg_new", "wg_add", "wg_done", "wg_wait", "mutex_new", "lock", "unlock",
+    "fopen", "fclose", "fflush", "feof", "fprintf", "fscanf", "fputs", "fputc",
+    "fgetc", "fgets", "remove", "rename",
+    "file_get_contents", "file_put_contents", "file_exists", "is_file", "is_dir",
+    "filesize", "mkdir", "rmdir", "scandir", "getcwd", "chdir", "copy",
+    "basename", "dirname",
     "sqrt", "pow", "exp", "log", "log10", "sin", "cos", "tan", "asin", "acos",
     "atan", "atan2", "floor", "ceil", "round", "fabs", "fmod", "hypot"
   ],

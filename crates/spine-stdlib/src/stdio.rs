@@ -109,7 +109,11 @@ fn count_given(n: usize) -> String {
 }
 
 /// Check a printf-style call: the format is argument `at`.
-fn check_printf(name: &str, args: &[ArgInfo], at: usize) -> std::result::Result<(), String> {
+pub(crate) fn check_printf(
+    name: &str,
+    args: &[ArgInfo],
+    at: usize,
+) -> std::result::Result<(), String> {
     let Some(fmt) = args.get(at).and_then(|a| a.literal.as_deref()) else {
         return Ok(());
     };
@@ -131,7 +135,11 @@ fn check_printf(name: &str, args: &[ArgInfo], at: usize) -> std::result::Result<
 }
 
 /// Check a scanf-style call: the format is argument `at`.
-fn check_scanf(name: &str, args: &[ArgInfo], at: usize) -> std::result::Result<(), String> {
+pub(crate) fn check_scanf(
+    name: &str,
+    args: &[ArgInfo],
+    at: usize,
+) -> std::result::Result<(), String> {
     let Some(fmt) = args.get(at).and_then(|a| a.literal.as_deref()) else {
         return Ok(());
     };

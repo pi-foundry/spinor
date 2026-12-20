@@ -201,3 +201,52 @@ fn sync() {
         );
     }
 }
+
+/// A fresh folder for one test, as a string Spine can use.
+fn scratch(name: &str) -> String {
+    let dir = std::env::temp_dir().join(format!("spine-test-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.to_string_lossy().into_owned()
+}
+
+#[test]
+fn files() {
+    let dir = scratch("files");
+    let body = format!(
+        r#"string d = "{dir}";
+    File f = fopen($"{{d}}/a.txt", "w");
+    File same = f;
+    fprintf(f, "%d %s\n", 7, "x");
+    fputs("tail", same);
+    print(f == same);
+    fclose(f);
+    try {{ fputs("late", same); }} catch (Error e) {{ print(e.msg); }}
+    File r = fopen($"{{d}}/a.txt", "r");
+    int n;
+    string s;
+    print(fscanf(r, "%d %s", &n, &s), n, s, fgets(r), fgets(r), fgets(r) == nil, feof(r));
+    fclose(r);
+    File rw = fopen($"{{d}}/a.txt", "r+");
+    print((char) fgetc(rw));
+    fputc('#', rw);
+    fclose(rw);
+    print(file_get_contents($"{{d}}/a.txt"));
+    mkdir($"{{d}}/sub");
+    file_put_contents($"{{d}}/sub/b.txt", "bb");
+    print(scandir(d), filesize($"{{d}}/sub/b.txt"), is_dir($"{{d}}/sub"));
+    try {{ rmdir($"{{d}}/sub"); }} catch (Error e) {{ print(e.area); }}
+    try {{ File no = fopen($"{{d}}/none/x", "r"); }} catch (Error e) {{ print(e.area); }}"#
+    );
+    assert_eq!(
+        output(&body),
+        "true\nfputs: the file is closed\n2 7 x \n tail true true\n7\n7#x\ntail\n[\"a.txt\", \"sub\"] 2 true\nfile\nfile\n"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(compile_error("File f;").contains("a File has no zero value"));
+    assert!(compile_error("File? f; print(f == nil);").is_empty());
+    assert!(
+        compile_error(r#"File f = fopen("x", "r"); fprintf(f, "%d", "s");"#)
+            .contains("`fprintf`: `%d` (value 1) needs an int")
+    );
+}

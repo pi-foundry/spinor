@@ -65,6 +65,7 @@ pub fn check(program: &mut Program, lib: &Library) -> Result<(), Vec<CheckError>
         structs: HashMap::new(),
         funcs: HashMap::new(),
         natives: lib.natives.clone(),
+        handles: lib.handles.iter().cloned().collect(),
         scopes: Vec::new(),
         errors: Vec::new(),
         loops: 0,
@@ -80,8 +81,13 @@ pub fn check(program: &mut Program, lib: &Library) -> Result<(), Vec<CheckError>
     program.structs.retain(|s| s.name != "Error");
     // The stdlib's names are taken: always in scope, never redefined.
     for s in &program.structs {
-        if lib.prelude.structs.iter().any(|p| p.name == s.name) {
-            c.err(s.pos, format!("`{}` is a stdlib struct", s.name));
+        if lib.prelude.structs.iter().any(|p| p.name == s.name) || lib.handles.contains(&s.name) {
+            let what = if lib.handles.contains(&s.name) {
+                "type"
+            } else {
+                "struct"
+            };
+            c.err(s.pos, format!("`{}` is a stdlib {what}", s.name));
         }
     }
     for f in &program.functions {
@@ -93,9 +99,9 @@ pub fn check(program: &mut Program, lib: &Library) -> Result<(), Vec<CheckError>
     }
     // After reporting a clash, keep the stdlib's version, so the stdlib's
     // own code still checks.
-    program
-        .structs
-        .retain(|s| !lib.prelude.structs.iter().any(|p| p.name == s.name));
+    program.structs.retain(|s| {
+        !lib.prelude.structs.iter().any(|p| p.name == s.name) && !lib.handles.contains(&s.name)
+    });
     program.functions.retain(|f| {
         !lib.natives.contains_key(&f.name)
             && !lib.prelude.functions.iter().any(|p| p.name == f.name)
@@ -123,6 +129,7 @@ struct Checker {
     structs: HashMap<String, Vec<(String, Type)>>,
     funcs: HashMap<String, Sig>,
     natives: HashMap<String, Native>,
+    handles: HashSet<String>,
     scopes: Vec<HashMap<String, Type>>,
     errors: Vec<CheckError>,
     /// How many loops enclose the statement being checked.
@@ -226,7 +233,9 @@ impl Checker {
                 }
                 self.known_type(inner, pos);
             }
-            Type::Struct(name) if !self.structs.contains_key(name) => {
+            Type::Struct(name)
+                if !self.structs.contains_key(name) && !self.handles.contains(name) =>
+            {
                 self.err(pos, format!("unknown type `{name}`"))
             }
             _ => {}
@@ -249,6 +258,7 @@ impl Checker {
         match ty {
             Type::Int | Type::Char | Type::Bool | Type::Str => true,
             Type::Tuple(items) => items.iter().all(|t| self.is_key(t)),
+            Type::Struct(name) if self.handles.contains(name) => false,
             Type::Struct(name) => self
                 .structs
                 .get(name)
@@ -288,6 +298,8 @@ impl Checker {
             Type::Optional(_) | Type::Nil => true,
             Type::List(_) | Type::Dict(..) | Type::Set(_) => true,
             Type::Var(_) | Type::Any => false,
+            // A handle is made by a stdlib function, like a channel by `chan`.
+            Type::Struct(name) if self.handles.contains(name) => false,
             // An unknown struct is reported elsewhere; don't add a second error.
             Type::Struct(name) => self
                 .structs
@@ -412,7 +424,21 @@ impl Checker {
                 match value {
                     Some(value) => self.expect(value, ty),
                     None if !self.has_zero(ty) => {
-                        self.err(*pos, format!("`{name}` needs a value: {} has no zero value (make channels with `chan(n)`)", a(ty)))
+                        let how = match ty {
+                            Type::Struct(h) if self.handles.contains(h) => {
+                                format!(
+                                    "a {h} comes from a stdlib function, or write `{h}?` for one that may be nil"
+                                )
+                            }
+                            _ => "make channels with `chan(n)`".to_string(),
+                        };
+                        self.err(
+                            *pos,
+                            format!(
+                                "`{name}` needs a value: {} has no zero value ({how})",
+                                a(ty)
+                            ),
+                        )
                     }
                     None => {}
                 }
@@ -709,6 +735,13 @@ impl Checker {
             self.err(pos, format!("{} has no fields (`.{field}`)", a(ty)));
             return None;
         };
+        if self.handles.contains(name) {
+            self.err(
+                pos,
+                format!("a {name} is a stdlib handle with no fields (`.{field}`)"),
+            );
+            return None;
+        }
         let found = self
             .structs
             .get(name)
@@ -840,6 +873,13 @@ impl Checker {
                 self.field_type(&base, field, *pos)?
             }
             Expr::StructLit { name, fields, pos } => {
+                if self.handles.contains(name) {
+                    self.err(
+                        *pos,
+                        format!("`{name}` is a stdlib handle: only stdlib functions make one"),
+                    );
+                    return None;
+                }
                 let Some(def) = self.structs.get(name).cloned() else {
                     self.err(*pos, format!("unknown struct `{name}`"));
                     return None;

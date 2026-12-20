@@ -149,6 +149,40 @@ passing one to spins works as it does in Go. Their fields are internal.
 {{#include ../../../examples/sync.spn}}
 ```
 
+## Files and folders
+
+C's `FILE` functions work on a `File` handle that `fopen` makes, and PHP's
+functions read and write whole files and folders. Each throws an `Error`
+with area `"file"` when the system refuses, so
+`string data = file_get_contents(p);` needs no check.
+
+A `File` is a handle: copies refer to the same open file, and a program
+cannot look inside one. A variable of type `File` needs a value from
+`fopen`, as a channel needs `chan(n)`; write `File?` for one that may be
+`nil`. A `File` buffers like C's stdio: reads and writes on one file stay
+in order, and output is written out by `fflush`, `fclose`, or when the
+program ends. A read or write waits on the disk while holding its worker
+thread, which is fine for toy programs.
+
+| Function | Result |
+| --- | --- |
+| `fopen(path, mode)` | Opens a file: `"r"` to read, `"w"` to write from empty, `"a"` to add at the end, each with an optional `+` to do both. |
+| `fclose(f)`, `fflush(f)` | Closes the file, or writes out its buffered output. Using a closed file throws. |
+| `fprintf(f, format, ...)`, `fputs(s, f)`, `fputc(c, f)` | Write formatted text, a string or a char, as `printf` does. |
+| `fscanf(f, format, &vars...)`, `fgets(f)`, `fgetc(f)` | Read as `scanf` does; read a line with its newline (`nil` at the end); read one char as an `int` (`-1` at the end). |
+| `feof(f)` | Whether a read reached the end. |
+| `remove(path)`, `rename(from, to)` | Delete a file (or an empty folder); rename or move one. |
+| `file_get_contents(path)`, `file_put_contents(path, data)` | A whole file as a string; write one, replacing it (returns the bytes written). |
+| `file_exists(path)`, `is_file(path)`, `is_dir(path)`, `filesize(path)` | What is at a path, and a file's size in bytes. |
+| `mkdir(path)`, `rmdir(path)`, `scandir(path)` | Make a folder, remove an empty one, and list a folder's names, sorted, without `.` and `..`. |
+| `getcwd()`, `chdir(path)` | The current folder, and changing it. |
+| `copy(from, to)` | Copies a file. |
+| `basename(path)`, `dirname(path)` | The last part of a path, and the rest, as in PHP: `dirname("notes.md")` is `"."`. |
+
+```c
+{{#include ../../../examples/files.spn}}
+```
+
 ## Math
 
 From C's `<math.h>`. The functions work on floats; an `int` argument turns
@@ -168,6 +202,5 @@ gives NaN (`sqrt(-1)`), not an error.
 
 ## Coming next
 
-Files and directories (with `fprintf`, `fscanf` and the other file
-functions), constants such as `EOF` and `RAND_MAX`, and a
-small TCP and HTTP library.
+Constants such as `EOF`, `RAND_MAX` and the `stdin`, `stdout` and
+`stderr` files, and a small TCP and HTTP library.

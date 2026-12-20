@@ -329,6 +329,15 @@ A failing function throws `Error { string area; string msg; }`.
 - **Sync:** `WaitGroup wg = wg_new(); wg_add(wg, 1); wg_done(wg);
   wg_wait(wg);` and `Mutex m = mutex_new(); lock(m); unlock(m);`, as in Go.
   Copies share the same group or lock, so pass them to spins.
+- **Files and folders:** `File f = fopen(path, "r");` (`"w"`, `"a"`, with an
+  optional `+`), then `fprintf(f, ...) fscanf(f, ...) fputs(s, f)
+  fputc(c, f) fgets(f)` (a `string?` line with its newline, `nil` at the
+  end) `fgetc(f) feof(f) fflush(f) fclose(f)`. A `File` is a handle: it has
+  no zero value (write `File?` for maybe-nil) and copies share the file.
+  Whole files and folders: `file_get_contents file_put_contents
+  file_exists is_file is_dir filesize mkdir rmdir scandir getcwd chdir
+  copy remove rename basename dirname`. Failures throw an `Error` with
+  area `"file"`.
 - **Math:** `sqrt pow exp log log10 sin cos tan asin acos atan atan2 floor
   ceil round fabs fmod hypot`, on floats (ints convert on their own).
 
