@@ -20,7 +20,7 @@ module Rouge
       DECLARATIONS = Set.new(%w(func struct))
       CONSTANTS = Set.new(%w(true false nil))
       TYPES = Set.new(%w(int float char bool string chan list dict set))
-      FUNCTIONS = Set.new(%w(abort abs acos append argc argv asin atan atan2 atof atoi ceil chan clock close cos delete difftime div exit exp explode fabs floor fmod getchar getenv has hypot implode isalnum isalpha isdigit islower isspace isupper len localtime log log10 mktime pow print printf putchar puts rand recv round scanf sin sleep sprintf sqrt srand sscanf str_pad str_repeat str_replace strcat strchr strcmp strftime strlen strncmp strrchr strstr strtol substr tan time tolower toupper trim))
+      FUNCTIONS = Set.new(%w(abort abs acos append argc argv asin atan atan2 atof atoi ceil chan clock close cos count delete difftime div exit exp explode fabs floor fmod get getchar getenv has hypot implode index_of insert isalnum isalpha isdigit islower isspace isupper items keys len localtime lock log log10 max min mktime mutex_new pop pow print printf putchar puts rand range recv reverse round scanf set_diff set_inter set_union sin sleep slice sort sprintf sqrt srand sscanf str_pad str_repeat str_replace strcat strchr strcmp strftime strlen strncmp strrchr strstr strtol substr sum tan time tolower toupper trim unlock values wg_add wg_done wg_new wg_wait))
 
       state :root do
         rule %r/\s+/, Text::Whitespace

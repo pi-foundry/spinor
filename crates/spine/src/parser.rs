@@ -99,12 +99,14 @@ pub fn parse_signature(text: &str) -> Result<crate::native::Signature, ParseErro
     let mut params = Vec::new();
     let mut variadic = None;
     let mut variadic_out = false;
+    let mut out_params = Vec::new();
     if !p.eat(&Tok::RParen) {
         loop {
             p.name("for the parameter")?;
             let rest = p.eat(&Tok::Ellipsis);
+            let out = p.eat(&Tok::Amp);
             if rest {
-                variadic_out = p.eat(&Tok::Amp);
+                variadic_out = out;
             }
             let ty = if matches!(p.peek(), Tok::Ident(n) if n == "any") {
                 p.advance();
@@ -118,6 +120,7 @@ pub fn parse_signature(text: &str) -> Result<crate::native::Signature, ParseErro
                 break;
             }
             params.push(ty);
+            out_params.push(out);
             if p.eat(&Tok::RParen) {
                 break;
             }
@@ -135,6 +138,7 @@ pub fn parse_signature(text: &str) -> Result<crate::native::Signature, ParseErro
         params,
         variadic,
         variadic_out,
+        out_params,
         ret,
     })
 }
@@ -718,7 +722,12 @@ impl Parser {
                 self.expect(Tok::Comma, "between arguments")?;
             }
         }
-        Ok(Call { name, args, pos })
+        Ok(Call {
+            name,
+            args,
+            pos,
+            ret: None,
+        })
     }
 
     fn expr(&mut self) -> PResult<Expr> {

@@ -1173,7 +1173,12 @@ impl Checker {
             let param = sig.params.get(i).or(sig.variadic.as_ref())?;
             // `scanf("%d", &n)`: the function stores into `n`, so `n` must
             // be assignable. `&` is optional, so C lines paste unchanged.
-            if sig.variadic_out && i >= n {
+            let stores = if i < n {
+                sig.out_params.get(i).copied().unwrap_or(false)
+            } else {
+                sig.variadic_out
+            };
+            if stores {
                 if let Expr::AddrOf { expr, .. } = arg {
                     let inner = std::mem::replace(&mut **expr, Expr::Nil(Pos::default()));
                     *arg = inner;
@@ -1182,7 +1187,7 @@ impl Checker {
                     self.err(
                         arg.pos(),
                         format!(
-                            "`{}` stores into this argument, so it must be a variable, a field or an element",
+                            "`{}` changes this argument, so it must be a variable, a field or an element",
                             call.name
                         ),
                     );
@@ -1216,10 +1221,9 @@ impl Checker {
             self.err(call.pos, msg);
             return None;
         }
-        Some(match &sig.ret {
-            None => Ty::Void,
-            Some(ret) => Ty::Of(subst(ret, &binds)),
-        })
+        let ret = sig.ret.as_ref().map(|ret| subst(ret, &binds));
+        call.ret = ret.clone();
+        Some(ret.map_or(Ty::Void, Ty::Of))
     }
 
     fn arity(&mut self, call: &Call, n: usize) -> bool {

@@ -1,0 +1,14 @@
+worker 4: start
+worker 4: 5 numbers, sum of squares 8830
+worker 4: end
+worker 1: start
+worker 1: 5 numbers, sum of squares 730
+worker 1: end
+worker 2: start
+worker 2: 5 numbers, sum of squares 2430
+worker 2: end
+worker 3: start
+worker 3: 5 numbers, sum of squares 5130
+worker 3: end
+all done, total 17120
+sync error: unlock of a mutex that is not locked

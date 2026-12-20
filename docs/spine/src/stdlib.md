@@ -109,6 +109,46 @@ the `TZ` setting as C programs do.
 {{#include ../../../examples/system.spn}}
 ```
 
+## Collections
+
+Picked from Python, on top of the language's `len`, `append`, `has` and
+`delete`. Spine has no function values, so there is no `map` or `filter`:
+loops do that job, and `sort` takes the place of C's `qsort`. `insert`,
+`pop`, `sort` and `reverse` change a list variable (or a field or element)
+in place, as `delete` does; the rest return new values.
+
+| Function | Result |
+| --- | --- |
+| `insert(xs, i, x)` | Puts `x` at position `i` (0 to `len(xs)`), in place. |
+| `pop(xs)` | Removes and returns the last element, in place; throws on an empty list. |
+| `sort(xs)`, `reverse(xs)` | Sorts or reverses in place. `sort` takes numbers, chars, strings, bools, or tuples of those, compared part by part. |
+| `index_of(xs, x)`, `count(xs, x)` | The position of the first `x` as an `int?` (`nil` if none); how many times `x` appears. |
+| `slice(xs, start, end)` | The elements from `start` up to, not including, `end`, as Python's `xs[start:end]`: negative positions count from the end. |
+| `sum(xs)`, `min(xs)`, `max(xs)` | The total of a list of ints or floats; the smallest and largest element (they throw on an empty list). |
+| `range(start, end)` | The ints from `start` up to, not including, `end`. |
+| `get(d, key, default)` | The value for `key`, or `default`. |
+| `keys(d)`, `values(d)`, `items(d)` | A dict's keys, values or `(key, value)` pairs, in key order. |
+| `set_union(a, b)`, `set_inter(a, b)`, `set_diff(a, b)` | Elements in either set, in both, or in `a` but not `b`. |
+
+```c
+{{#include ../../../examples/helpers.spn}}
+```
+
+## Sync
+
+Go's `sync.WaitGroup` and `sync.Mutex`, written in Spine itself on
+channels. Copies of a `WaitGroup` or `Mutex` share the channel inside, so
+passing one to spins works as it does in Go. Their fields are internal.
+
+| Function | Result |
+| --- | --- |
+| `wg_new()`, `wg_add(wg, n)`, `wg_done(wg)`, `wg_wait(wg)` | A wait group; expect `n` more spins; one spin finished; wait until all finished. |
+| `mutex_new()`, `lock(m)`, `unlock(m)` | A lock; wait for it and take it; give it back (throws if it is not held). |
+
+```c
+{{#include ../../../examples/sync.spn}}
+```
+
 ## Math
 
 From C's `<math.h>`. The functions work on floats; an `int` argument turns
@@ -128,6 +168,6 @@ gives NaN (`sqrt(-1)`), not an error.
 
 ## Coming next
 
-Collection helpers, files and directories (with `fprintf`, `fscanf` and
-the other file functions), constants such as `EOF` and `RAND_MAX`, and a
+Files and directories (with `fprintf`, `fscanf` and the other file
+functions), constants such as `EOF` and `RAND_MAX`, and a
 small TCP and HTTP library.

@@ -214,6 +214,9 @@ pub struct Call {
     pub name: String,
     pub args: Vec<Expr>,
     pub pos: Pos,
+    /// For a stdlib function, the result type the checker worked out
+    /// (`sum` of a `list float` gives `float`).
+    pub ret: Option<Type>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

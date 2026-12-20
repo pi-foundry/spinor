@@ -29,9 +29,10 @@ it. A failing function throws Spine's built-in
 Areas so far: input and output (`<stdio.h>` without files: C-compatible
 `printf` and `scanf`, `sprintf`, `sscanf`, `getchar`, `putchar`, `puts`),
 strings and characters (`<string.h>`, `<ctype.h>` and seven PHP helpers),
-math (`<math.h>`), and system and time (`<stdlib.h>` and `<time.h>`). More
-are on the way: collections, files and directories, and a small TCP and
-HTTP library.
+math (`<math.h>`), system and time (`<stdlib.h>` and `<time.h>`),
+Python-style collection helpers, and Go-style `WaitGroup` and `Mutex`.
+More are on the way: files and directories, and a small TCP and HTTP
+library.
 
 ## License
 

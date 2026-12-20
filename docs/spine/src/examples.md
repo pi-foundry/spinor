@@ -23,3 +23,8 @@ saved copy next to it.
 | `nil.spn` | Optional types, `nil` and a linked list. |
 | `collections.spn` | Lists, dicts, sets and `for (... in ...)`. |
 | `math.spn` | The math functions of the standard library. |
+| `stdio.spn` | C's `printf` and `scanf`, reading `stdio.in`. |
+| `strings.spn` | String and character functions, and `$"..."` strings. |
+| `system.spn` | Numbers from text, `rand`, the command line and times. |
+| `helpers.spn` | The list, dict and set helpers. |
+| `sync.spn` | `WaitGroup` and `Mutex`. |

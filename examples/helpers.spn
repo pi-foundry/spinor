@@ -1,0 +1,70 @@
+// The standard library's list, dict and set helpers, picked from Python.
+// insert, pop, sort and reverse change a list variable in place; the rest
+// return new values. With no function values, loops do map and filter.
+
+struct Player {
+    string name;
+    int score;
+}
+
+func main() {
+    // A to-do list used as a stack.
+    list string todo = ["write tests", "fix bug"];
+    insert(todo, 0, "read mail");
+    todo = append(todo, "ship it");
+    print(todo, len(todo));
+    string last = pop(todo);
+    print("popped:", last, "| left:", todo);
+
+    // Sorting numbers, strings, and tuples (by the first part, then the next).
+    list int nums = [42, 7, 19, 7, 3, 25];
+    sort(nums);
+    print(nums, "min", min(nums), "max", max(nums), "sum", sum(nums));
+    print("7 is at", index_of(nums, 7), "and appears", count(nums, 7), "times");
+    reverse(nums);
+    print("reversed:", nums, "| top three:", slice(nums, 0, 3), "| last two:", slice(nums, -2, len(nums)));
+
+    // A leaderboard: sort (score, name) pairs, highest first.
+    list Player players = [Player{name: "Ana", score: 31}, Player{name: "Bo", score: 47}, Player{name: "Cy", score: 31}];
+    list (int, string) board;
+    for (Player p in players) {
+        board = append(board, (-p.score, p.name));
+    }
+    sort(board);
+    int place = 1;
+    for ((int, string) row in board) {
+        print($"{place}. {row.1,-4} {-row.0,3}");
+        place = place + 1;
+    }
+
+    // Counting words with a dict, then reading it in key order.
+    dict string int seen;
+    for (string w in explode(" ", "the cat and the hat and the bat")) {
+        seen[w] = get(seen, w, 0) + 1;
+    }
+    print(keys(seen));
+    print(values(seen));
+    for ((string, int) kv in items(seen)) {
+        if (kv.1 > 1) {
+            print(kv.0, "x", kv.1);
+        }
+    }
+
+    // range, and floats.
+    list float prices = [2.5, 4.25, 1.0];
+    print(range(0, 5), range(10, 13), sum(prices), max(prices));
+
+    // Sets.
+    set string mine = {"go", "rust", "c"};
+    set string yours = {"c", "python", "rust"};
+    print(set_union(mine, yours), set_inter(mine, yours), set_diff(mine, yours));
+
+    // Errors come as an Error with area "list".
+    try {
+        list int empty;
+        print(max(empty));
+    } catch (Error e) {
+        print(e.area, "error:", e.msg);
+    }
+    return;
+}

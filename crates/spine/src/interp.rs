@@ -293,7 +293,7 @@ impl Interp {
         spinor::maybe_yield();
         let Some(f) = self.0.functions.get(name) else {
             if let Some(native) = self.0.natives.get(name) {
-                return self.native(native, args, pos).map(|(v, _)| v);
+                return self.native(native, args, pos, None).0;
             }
             return err(pos, format!("unknown function `{name}`"));
         };
@@ -315,12 +315,46 @@ impl Interp {
 
     /// Run a stdlib function; also give back what it stored for its `&`
     /// arguments.
+    /// The arguments of a stdlib call. A fixed `&` parameter's variable is
+    /// moved out (after the other arguments are evaluated, since they may
+    /// read it), so the function can change it without a copy; the
+    /// function stores it back.
+    fn native_args(
+        &self,
+        native: &Native,
+        call: &Call,
+        scopes: &mut Vec<Scope>,
+    ) -> Result<Vec<Value>, RuntimeError> {
+        let moved = |i: usize| native.sig.out_params.get(i).copied().unwrap_or(false);
+        let mut args = Vec::with_capacity(call.args.len());
+        for (i, arg) in call.args.iter().enumerate() {
+            args.push(if moved(i) {
+                Value::Nil
+            } else {
+                self.expr(arg, scopes)?
+            });
+        }
+        for (i, arg) in call.args.iter().enumerate() {
+            if moved(i)
+                && let Some(place) = as_place(arg)
+            {
+                let steps = self.steps(&place, scopes)?;
+                let slot = slot_mut(scopes, &place, &steps, false)?;
+                args[i] = std::mem::replace(slot, Value::Nil);
+            }
+        }
+        Ok(args)
+    }
+
+    /// Run a stdlib function. The values it stores into `&` arguments come
+    /// back even when it fails, since a moved variable must be put back.
     fn native(
         &self,
         native: &Native,
         args: Vec<Value>,
         pos: Pos,
-    ) -> Result<(Value, Vec<Option<Value>>), RuntimeError> {
+        ret: Option<&Type>,
+    ) -> (Result<Value, RuntimeError>, Vec<Option<Value>>) {
         let mut ctx = Ctx {
             out: &self.0.out,
             input: &self.0.input,
@@ -328,9 +362,10 @@ impl Interp {
             outs: vec![None; args.len()],
             args: &self.0.args,
             state: &self.0.state,
+            ret,
         };
-        let value = (native.func)(&mut ctx, args).map_err(|e| self.error(&e.area, e.msg, pos))?;
-        Ok((value, ctx.outs))
+        let value = (native.func)(&mut ctx, args).map_err(|e| self.error(&e.area, e.msg, pos));
+        (value, ctx.outs)
     }
 
     fn builtin(&self, call: &Call, scopes: &mut Vec<Scope>) -> Result<Option<Value>, RuntimeError> {
@@ -690,6 +725,7 @@ impl Interp {
                         name,
                         args: tmp,
                         pos,
+                        ret: None,
                     };
                     spinor::spin(move || {
                         if let Err(e) = me.expr(&Expr::Call(call), &mut vec![scope]) {
@@ -862,19 +898,20 @@ impl Interp {
                 if let Some(v) = self.builtin(call, scopes)? {
                     return Ok(v);
                 }
-                let args = self.args(&call.args, scopes)?;
                 if !self.0.functions.contains_key(&call.name)
                     && let Some(native) = self.0.natives.get(&call.name)
                 {
+                    let args = self.native_args(native, call, scopes)?;
                     spinor::maybe_yield();
-                    let (value, outs) = self.native(native, args, call.pos)?;
+                    let (value, outs) = self.native(native, args, call.pos, call.ret.as_ref());
                     for (arg, out) in call.args.iter().zip(outs) {
                         if let (Some(out), Some(place)) = (out, as_place(arg)) {
                             self.assign(&place, out, scopes)?;
                         }
                     }
-                    return Ok(value);
+                    return value;
                 }
+                let args = self.args(&call.args, scopes)?;
                 self.call(&call.name, args, call.pos)
             }
             Expr::AddrOf { pos, .. } => err(*pos, "`&` outside a call that stores into it"),

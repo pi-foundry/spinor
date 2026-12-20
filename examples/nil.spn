@@ -7,7 +7,7 @@ struct Node {
     Node? next;              // a list: each node holds the rest, or nil
 }
 
-func index_of(word string, words (string, string, string)) int? {
+func find_word(word string, words (string, string, string)) int? {
     if (words.0 == word) {
         return 0;
     }
@@ -30,11 +30,11 @@ func total(head Node?) int {
 
 func main() {
     (string, string, string) words = ("int", "float", "char");
-    int? i = index_of("float", words);
+    int? i = find_word("float", words);
     if (i != nil) {
         print("float is word number", i + 1);
     }
-    int? missing = index_of("bool", words);
+    int? missing = find_word("bool", words);
     print("bool:", missing, missing == nil);
 
     Node chain = Node{value: 1, next: Node{value: 2, next: Node{value: 3}}};

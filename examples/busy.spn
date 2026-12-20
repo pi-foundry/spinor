@@ -4,7 +4,7 @@
 // interleaves. On several workers they simply run side by side.
 // golden: any order
 
-func count(name string, n int) {
+func work(name string, n int) {
     int i = 0;
     while (i < n) {
         if (i % 100000 == 0) {
@@ -17,7 +17,7 @@ func count(name string, n int) {
 }
 
 func main() {
-    spin count("x", 500000);
-    spin count("y", 500000);
+    spin work("x", 500000);
+    spin work("y", 500000);
     return;
 }

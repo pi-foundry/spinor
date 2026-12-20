@@ -117,3 +117,80 @@ fn interpolation() {
     assert!(compile_error(r#"print($"{1:Z}");"#).contains("unknown format `Z`"));
     assert!(compile_error(r#"print($"{nope}");"#).contains("undeclared variable `nope`"));
 }
+
+#[test]
+fn collections() {
+    assert_eq!(
+        output(
+            "list int xs = [3, 1, 2]; insert(xs, 3, 0); sort(xs); int last = pop(xs); reverse(xs); print(xs, last);"
+        ),
+        "[2, 1, 0] 3\n"
+    );
+    assert_eq!(
+        output(
+            "list (int, string) xs = [(2, \"b\"), (1, \"z\"), (2, \"a\")]; sort(xs); print(xs, min(xs), max(xs));"
+        ),
+        "[(1, \"z\"), (2, \"a\"), (2, \"b\")] (1, \"z\") (2, \"b\")\n"
+    );
+    assert_eq!(
+        output(
+            "list float none; list int xs = [1, 2, 3, 4]; print(sum(none), sum(xs), slice(xs, -3, -1), slice(xs, 9, 12));"
+        ),
+        "0.0 10 [2, 3] []\n"
+    );
+    assert_eq!(
+        output(
+            r#"dict string int d = {"b": 2, "a": 1}; print(get(d, "q", 7), keys(d), items(d));"#
+        ),
+        "7 [\"a\", \"b\"] [(\"a\", 1), (\"b\", 2)]\n"
+    );
+    // A failing in-place call leaves the variable as it was.
+    assert_eq!(
+        output(
+            "list int xs = [1]; try { insert(xs, 5, 2); } catch (Error e) { print(e.area, xs); } list int no; try { pop(no); } catch (Error e) { print(e.msg, no); }"
+        ),
+        "list [1]\npop from an empty list []\n"
+    );
+    // A field or an element works as the variable too.
+    assert_eq!(
+        output(
+            "(int, list int) t = (0, [2, 1]); sort(t.1); list list int ls = [[3, 2]]; sort(ls[0]); print(t, ls);"
+        ),
+        "(0, [1, 2]) [[2, 3]]\n"
+    );
+    assert!(compile_error("sort([2, 1]);").contains("changes this argument"));
+    assert!(
+        compile_error("list chan int cs; sort(cs);").contains("`sort` needs a list of numbers")
+    );
+    assert!(
+        compile_error(r#"print(sum(["a"]));"#).contains("`sum` needs a list of ints or floats")
+    );
+}
+
+#[test]
+fn sync() {
+    let body = r#"WaitGroup wg = wg_new(); Mutex m = mutex_new(); chan int c = chan(1); c <- 0;
+    wg_wait(wg);
+    for (int i = 0; i < 5; i = i + 1) { wg_add(wg, 1); spin bump(wg, m, c); }
+    wg_wait(wg);
+    print(<-c);
+    try { unlock(m); } catch (Error e) { print(e.area); }"#;
+    let src = format!(
+        "func bump(wg WaitGroup, m Mutex, c chan int) {{ lock(m); int n = <-c; yield; c <- n + 1; unlock(m); wg_done(wg); return; }}\nfunc main() {{\n    {body}\n    return;\n}}\n"
+    );
+    let lib = spine_stdlib::library();
+    let program = spine::compile_with(&src, &lib).unwrap();
+    for workers in [1, 4] {
+        let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let out: spine::Output = buf.clone();
+        let options = Options {
+            workers,
+            ..Options::default()
+        };
+        spine::interp::run_with(&program, &lib, out, &options).unwrap();
+        assert_eq!(
+            String::from_utf8(buf.lock().unwrap().clone()).unwrap(),
+            "5\nsync\n"
+        );
+    }
+}

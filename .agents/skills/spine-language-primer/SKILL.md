@@ -320,6 +320,15 @@ A failing function throws `Error { string area; string msg; }`.
   first), `time() clock() difftime(end, start)`, and
   `localtime(t) mktime(tm) strftime(format, tm)` with the stdlib
   `struct Tm { int tm_sec; ... int tm_isdst; }`, C's fields.
+- **Collections:** `insert(xs, i, x) pop(xs) sort(xs) reverse(xs)` change
+  a list variable in place (pass the variable, a field or an element);
+  `index_of count slice(xs, start, end) sum min max range(start, end)`,
+  `get(d, key, default) keys values items` (key order), and
+  `set_union set_inter set_diff` return new values. No `map`/`filter`:
+  use loops.
+- **Sync:** `WaitGroup wg = wg_new(); wg_add(wg, 1); wg_done(wg);
+  wg_wait(wg);` and `Mutex m = mutex_new(); lock(m); unlock(m);`, as in Go.
+  Copies share the same group or lock, so pass them to spins.
 - **Math:** `sqrt pow exp log log10 sin cos tan asin acos atan atan2 floor
   ceil round fabs fmod hypot`, on floats (ints convert on their own).
 

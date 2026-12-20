@@ -55,6 +55,7 @@ pub struct Ctx<'a> {
     pub(crate) outs: Vec<Option<Value>>,
     pub(crate) args: &'a [String],
     pub(crate) state: &'a State,
+    pub(crate) ret: Option<&'a Type>,
 }
 
 /// Per-run state of stdlib functions, one value per Rust type.
@@ -77,10 +78,22 @@ impl Ctx<'_> {
     /// Store `value` into the variable given as argument `index`, which
     /// must be one of the signature's `&` parameters. The interpreter does
     /// the store when the function returns.
+    ///
+    /// For a fixed `&` parameter (`sort(xs &list T)`), the interpreter
+    /// moves the value out of the variable for the call, so changing it
+    /// costs no copy. The function must store a value back, also when it
+    /// fails.
     pub fn store(&mut self, index: usize, value: Value) {
         if let Some(slot) = self.outs.get_mut(index) {
             *slot = Some(value);
         }
+    }
+
+    /// The result type of this call, as the checker worked it out from the
+    /// arguments: `sum` of a `list float` gives `float`, even for an empty
+    /// list.
+    pub fn ret_type(&self) -> Option<&Type> {
+        self.ret
     }
 
     /// The program's command-line arguments, its own name first (C's
@@ -140,6 +153,9 @@ pub struct Signature {
     pub name: String,
     pub params: Vec<Type>,
     pub variadic: Option<Type>,
+    /// `xs &list T`: the function changes this argument, a variable, in
+    /// place (as `sort` does). One flag per parameter.
+    pub out_params: Vec<bool>,
     /// `...&any`: the `...` arguments are variables the function stores
     /// into (as `scanf` does). A call may write `&x` or plain `x`, so C
     /// lines paste unchanged.

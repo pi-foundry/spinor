@@ -152,7 +152,7 @@
         },
         {
           "name": "support.function.builtin.spine",
-          "match": "\\b(?:str_replace|str_repeat|localtime|difftime|strftime|explode|getchar|implode|isalnum|isalpha|isdigit|islower|isspace|isupper|putchar|sprintf|str_pad|strncmp|strrchr|tolower|toupper|append|delete|getenv|mktime|printf|sscanf|strcat|strchr|strcmp|strlen|strstr|strtol|substr|abort|atan2|clock|close|floor|hypot|log10|print|round|scanf|sleep|srand|acos|argc|argv|asin|atan|atof|atoi|ceil|chan|exit|fabs|fmod|puts|rand|recv|sqrt|time|trim|abs|cos|div|exp|has|len|log|pow|sin|tan)\\b(?=\\s*\\()"
+          "match": "\\b(?:str_replace|str_repeat|localtime|mutex_new|set_inter|set_union|difftime|index_of|set_diff|strftime|explode|getchar|implode|isalnum|isalpha|isdigit|islower|isspace|isupper|putchar|reverse|sprintf|str_pad|strncmp|strrchr|tolower|toupper|wg_done|wg_wait|append|delete|getenv|insert|mktime|printf|sscanf|strcat|strchr|strcmp|strlen|strstr|strtol|substr|unlock|values|wg_add|wg_new|abort|atan2|clock|close|count|floor|hypot|items|log10|print|range|round|scanf|sleep|slice|srand|acos|argc|argv|asin|atan|atof|atoi|ceil|chan|exit|fabs|fmod|keys|lock|puts|rand|recv|sort|sqrt|time|trim|abs|cos|div|exp|get|has|len|log|max|min|pop|pow|sin|sum|tan)\\b(?=\\s*\\()"
         },
         {
           "name": "storage.type.builtin.spine",

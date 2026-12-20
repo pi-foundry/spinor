@@ -32,7 +32,7 @@ Prism.languages.spine = {
   'builtin-type': { pattern: /\b(?:string|float|bool|chan|char|dict|list|int|set)\b/, alias: 'keyword' },
   boolean: /\b(?:true|false)\b/,
   nil: { pattern: /\bnil\b/, alias: 'constant' },
-  builtin: /\b(?:str_replace|str_repeat|localtime|difftime|strftime|explode|getchar|implode|isalnum|isalpha|isdigit|islower|isspace|isupper|putchar|sprintf|str_pad|strncmp|strrchr|tolower|toupper|append|delete|getenv|mktime|printf|sscanf|strcat|strchr|strcmp|strlen|strstr|strtol|substr|abort|atan2|clock|close|floor|hypot|log10|print|round|scanf|sleep|srand|acos|argc|argv|asin|atan|atof|atoi|ceil|chan|exit|fabs|fmod|puts|rand|recv|sqrt|time|trim|abs|cos|div|exp|has|len|log|pow|sin|tan)\b(?=\s*\()/,
+  builtin: /\b(?:str_replace|str_repeat|localtime|mutex_new|set_inter|set_union|difftime|index_of|set_diff|strftime|explode|getchar|implode|isalnum|isalpha|isdigit|islower|isspace|isupper|putchar|reverse|sprintf|str_pad|strncmp|strrchr|tolower|toupper|wg_done|wg_wait|append|delete|getenv|insert|mktime|printf|sscanf|strcat|strchr|strcmp|strlen|strstr|strtol|substr|unlock|values|wg_add|wg_new|abort|atan2|clock|close|count|floor|hypot|items|log10|print|range|round|scanf|sleep|slice|srand|acos|argc|argv|asin|atan|atof|atoi|ceil|chan|exit|fabs|fmod|keys|lock|puts|rand|recv|sort|sqrt|time|trim|abs|cos|div|exp|get|has|len|log|max|min|pop|pow|sin|sum|tan)\b(?=\s*\()/,
   constant: /\b[A-Z][A-Z0-9_]+\b/,
   'class-name': /\b[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*\b/,
   'function-call': { pattern: /\b[a-z_][A-Za-z0-9_]*(?=\s*\()/, alias: 'function' },
