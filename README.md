@@ -1,4 +1,11 @@
-<!-- Logo goes here. -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="assets/logos/spinor-dark.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logos/spinor-dark.png">
+    <source type="image/webp" srcset="assets/logos/spinor-light.webp">
+    <img alt="spinor" src="assets/logos/spinor-light.png" width="480">
+  </picture>
+</p>
 
 # spinor
 
@@ -17,6 +24,15 @@ This repository holds two crates:
 - **Spine** — a small C-like language that runs on spinor. It shows how a
   language can host spins. The language is the `spine-lang` crate, and
   the `spine` command is the `spine-lang-cli` crate.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="assets/logos/spine-dark.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logos/spine-dark.png">
+    <source type="image/webp" srcset="assets/logos/spine-light.webp">
+    <img alt="Spine" src="assets/logos/spine-light.png" width="360">
+  </picture>
+</p>
 
 ## Why "syntax-agnostic"
 

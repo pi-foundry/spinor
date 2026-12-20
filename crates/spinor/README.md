@@ -1,3 +1,12 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="https://raw.githubusercontent.com/pi-foundry/spinor/wip/assets/logos/spinor-dark.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/pi-foundry/spinor/wip/assets/logos/spinor-dark.png">
+    <source type="image/webp" srcset="https://raw.githubusercontent.com/pi-foundry/spinor/wip/assets/logos/spinor-light.webp">
+    <img alt="spinor" src="https://raw.githubusercontent.com/pi-foundry/spinor/wip/assets/logos/spinor-light.png" width="480">
+  </picture>
+</p>
+
 # spinor
 
 **Go-style goroutines for Rust.** spinor runs many small tasks, called
