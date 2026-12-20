@@ -92,6 +92,38 @@ pub enum Tok {
     Eof,
 }
 
+/// Every reserved word and its token. Editors and highlighters list the
+/// same words in `syntax/spine.tokens.json`; a test keeps the two in step.
+pub const KEYWORDS: &[(&str, Tok)] = &[
+    ("func", Tok::Func),
+    ("struct", Tok::Struct),
+    ("if", Tok::If),
+    ("else", Tok::Else),
+    ("while", Tok::While),
+    ("for", Tok::For),
+    ("in", Tok::In),
+    ("break", Tok::Break),
+    ("continue", Tok::Continue),
+    ("return", Tok::Return),
+    ("try", Tok::Try),
+    ("catch", Tok::Catch),
+    ("throw", Tok::Throw),
+    ("spin", Tok::Spin),
+    ("yield", Tok::Yield),
+    ("nil", Tok::Nil),
+    ("true", Tok::True),
+    ("false", Tok::False),
+    ("int", Tok::IntType),
+    ("float", Tok::FloatType),
+    ("char", Tok::CharType),
+    ("bool", Tok::BoolType),
+    ("string", Tok::StringType),
+    ("chan", Tok::Chan),
+    ("list", Tok::List),
+    ("dict", Tok::Dict),
+    ("set", Tok::Set),
+];
+
 impl fmt::Display for Tok {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = match self {
@@ -419,36 +451,10 @@ impl Lexer {
             text.push(c);
             self.bump();
         }
-        match text.as_str() {
-            "func" => Tok::Func,
-            "struct" => Tok::Struct,
-            "if" => Tok::If,
-            "else" => Tok::Else,
-            "while" => Tok::While,
-            "for" => Tok::For,
-            "break" => Tok::Break,
-            "continue" => Tok::Continue,
-            "return" => Tok::Return,
-            "try" => Tok::Try,
-            "catch" => Tok::Catch,
-            "throw" => Tok::Throw,
-            "nil" => Tok::Nil,
-            "spin" => Tok::Spin,
-            "yield" => Tok::Yield,
-            "true" => Tok::True,
-            "false" => Tok::False,
-            "int" => Tok::IntType,
-            "float" => Tok::FloatType,
-            "char" => Tok::CharType,
-            "bool" => Tok::BoolType,
-            "string" => Tok::StringType,
-            "chan" => Tok::Chan,
-            "list" => Tok::List,
-            "dict" => Tok::Dict,
-            "set" => Tok::Set,
-            "in" => Tok::In,
-            _ => Tok::Ident(text),
-        }
+        KEYWORDS
+            .iter()
+            .find(|(word, _)| *word == text)
+            .map_or(Tok::Ident(text), |(_, tok)| tok.clone())
     }
 
     fn string(&mut self, pos: Pos) -> Result<Tok, LexError> {

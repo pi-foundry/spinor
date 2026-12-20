@@ -1,0 +1,43 @@
+;;; emacs_test.el --- check spine-mode  -*- lexical-binding: t; -*-
+;; Run: emacs --batch -l syntax/test/emacs_test.el
+
+(require (quote bytecomp))
+
+(let* ((here (file-name-directory (or load-file-name buffer-file-name)))
+       (root (expand-file-name "../.." here)))
+  (add-to-list 'load-path (expand-file-name "syntax/emacs" root))
+  (require 'spine-mode)
+  ;; Byte-compiles without warnings.
+  (let ((byte-compile-error-on-warn t)
+        (byte-compile-dest-file-function (lambda (_) (make-temp-file "spine-mode" nil ".elc"))))
+    (unless (byte-compile-file (expand-file-name "syntax/emacs/spine-mode.el" root))
+      (error "spine-mode.el does not byte-compile cleanly")))
+  (dolist (file (directory-files (expand-file-name "examples" root) t "\\.spn\\'"))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (setq buffer-file-name file)
+      (set-auto-mode)
+      (unless (eq major-mode 'spine-mode) (error "%s: not in spine-mode" file))
+      (font-lock-ensure)))
+  (with-temp-buffer
+    (spine-mode)
+    (insert "func main() {\nspin go(M_PI);\nprint(nil); // done\nif (true) {\nreturn;\n}\n}\n")
+    (font-lock-ensure)
+    (indent-region (point-min) (point-max))
+    (let ((face-at (lambda (text)
+                     (goto-char (point-min))
+                     (search-forward text)
+                     (get-text-property (match-beginning 0) 'face))))
+      (dolist (check '(("func" . font-lock-keyword-face)
+                       ("main" . font-lock-function-name-face)
+                       ("spin" . font-lock-keyword-face)
+                       ("M_PI" . font-lock-constant-face)
+                       ("print" . font-lock-builtin-face)
+                       ("nil" . font-lock-constant-face)
+                       ("// done" . font-lock-comment-delimiter-face)))
+        (unless (eq (funcall face-at (car check)) (cdr check))
+          (error "face of %s is %s, not %s" (car check) (funcall face-at (car check)) (cdr check)))))
+    (unless (string= (buffer-string)
+                     "func main() {\n    spin go(M_PI);\n    print(nil); // done\n    if (true) {\n        return;\n    }\n}\n")
+      (error "indentation is wrong:\n%s" (buffer-string))))
+  (message "emacs: ok"))

@@ -1,0 +1,21 @@
+{
+  "name": "Spine",
+  "id": "spine",
+  "scope": "source.spine",
+  "extensions": ["spn"],
+  "line_comment": "//",
+  "block_comment": ["/*", "*/"],
+  "keywords": {
+    "control": ["if", "else", "while", "for", "in", "break", "continue", "return", "try", "catch", "throw"],
+    "declaration": ["func", "struct"],
+    "concurrency": ["spin", "yield"]
+  },
+  "constants": ["true", "false", "nil"],
+  "types": ["int", "float", "char", "bool", "string", "chan", "list", "dict", "set"],
+  "builtins": ["print", "sleep", "chan", "close", "len", "recv", "append", "has", "delete"],
+  "stdlib": [
+    "sqrt", "pow", "exp", "log", "log10", "sin", "cos", "tan", "asin", "acos",
+    "atan", "atan2", "floor", "ceil", "round", "fabs", "fmod", "hypot"
+  ],
+  "operators": ["<-", "...", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "+", "-", "*", "/", "%", "<", ">", "=", "!", "&", "|", "^", "~", "?"]
+}

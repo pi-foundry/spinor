@@ -223,6 +223,12 @@ which builds these books into
 [pi-foundry.github.io/spinor](https://pi-foundry.github.io/spinor/) and
 [pi-foundry.github.io/spine](https://pi-foundry.github.io/spine/).
 
+## Editor support
+
+[`syntax/`](syntax/) has Spine highlighting for Vim, VS Code, Sublime
+Text, Emacs and nano, and for highlight.js, Prism, Pygments and Rouge,
+all generated from one token list. See [`syntax/README.md`](syntax/README.md).
+
 ## Agent skills
 
 The repository ships two [Agent Skills](https://agentskills.io) in

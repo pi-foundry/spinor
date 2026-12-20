@@ -1,0 +1,4 @@
+# GitHub has no Spine grammar yet (see syntax/README.md). Until it does,
+# show .spn files with Go's highlighting, and keep them out of the
+# repository's language statistics.
+*.spn linguist-language=Go linguist-detectable=false
