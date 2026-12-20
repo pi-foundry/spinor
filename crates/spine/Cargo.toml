@@ -10,7 +10,7 @@ authors.workspace = true
 homepage.workspace = true
 readme = "README.md"
 keywords = ["language", "interpreter", "goroutines", "channels", "concurrency"]
-categories = ["compilers", "command-line-utilities"]
+categories = ["compilers"]
 # The program tests read ../../examples, which is not in the package.
 exclude = ["tests"]
 
@@ -18,14 +18,10 @@ exclude = ["tests"]
 targets = ["x86_64-unknown-linux-gnu"]
 
 [lib]
-# Keep `use spine::...` and the `spine` command; only the package is spine-lang
-# ("spine" is taken on crates.io).
+# Keep `use spine::...`; only the package is spine-lang ("spine" is taken on
+# crates.io). The `spine` command lives in spine-lang-cli.
 name = "spine"
 path = "src/lib.rs"
-
-[[bin]]
-name = "spine"
-path = "src/main.rs"
 
 [dependencies]
 spinor = { path = "../spinor", version = "0.1.0" }

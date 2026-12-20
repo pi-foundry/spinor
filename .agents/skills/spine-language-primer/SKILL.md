@@ -24,8 +24,8 @@ From the repository root (the Rust version is pinned in `.tool-versions`;
 use `asdf install` first):
 
 ```sh
-cargo run -p spine-lang -- FILE.spn               # one worker thread per CPU
-cargo run -p spine-lang -- --workers 1 FILE.spn   # one thread: fixed, repeatable order
+cargo run --bin spine -- FILE.spn                # one worker thread per CPU
+cargo run --bin spine -- --workers 1 FILE.spn    # one thread: fixed, repeatable order
 ```
 
 Exit codes: `0` success, `1` syntax or type error, `2` runtime error,

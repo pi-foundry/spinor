@@ -39,7 +39,7 @@ func main() {
 ## Install and run
 
 ```sh
-cargo install spine-lang          # installs the `spine` command
+cargo install spine-lang-cli      # installs the `spine` command
 spine program.spn
 spine --workers 1 program.spn      # one thread, fixed order
 ```

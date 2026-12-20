@@ -16,6 +16,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spine-lang-cli"
+version = "0.1.0"
+dependencies = [
+ "spine-lang",
+]
+
+[[package]]
 name = "spinor"
 version = "0.1.0"
 dependencies = [
