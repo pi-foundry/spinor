@@ -24,6 +24,7 @@ pub mod ast;
 pub mod check;
 pub mod interp;
 pub mod lexer;
+pub mod native;
 pub mod parser;
 pub mod value;
 
@@ -44,15 +45,21 @@ impl fmt::Display for CompileError {
     }
 }
 
-/// Parse and type-check a program.
+/// Parse and type-check a program that uses only the language itself.
 pub fn compile(src: &str) -> Result<ast::Program, Vec<CompileError>> {
+    compile_with(src, &native::Library::new())
+}
+
+/// Parse and type-check a program that may call a library's functions.
+/// Run it with the same library.
+pub fn compile_with(src: &str, lib: &native::Library) -> Result<ast::Program, Vec<CompileError>> {
     let mut program = parser::parse(src).map_err(|e| {
         vec![CompileError {
             msg: e.msg,
             pos: e.pos,
         }]
     })?;
-    check::check(&mut program).map_err(|errs| {
+    check::check(&mut program, lib).map_err(|errs| {
         errs.into_iter()
             .map(|e| CompileError {
                 msg: e.msg,

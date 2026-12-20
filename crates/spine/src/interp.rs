@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use crate::ast::*;
 use crate::lexer::Pos;
+use crate::native::{Ctx, Library, Native};
 use crate::value::{Key, StructInfo, Value};
 
 /// An error while running, or a thrown value on its way to a `catch`.
@@ -103,6 +104,7 @@ pub type Output = Arc<Mutex<dyn Write + Send>>;
 
 struct Inner {
     functions: HashMap<String, Function>,
+    natives: HashMap<String, Native>,
     structs: HashMap<String, (Arc<StructInfo>, Vec<Type>)>,
     out: Output,
     stack_reserve: usize,
@@ -127,6 +129,16 @@ const CAUGHT: &str = "#caught";
 
 /// Run a checked program. `main` and every spin must finish.
 pub fn run(program: &Program, out: Output, options: &Options) -> Result<(), RunError> {
+    run_with(program, &Library::new(), out, options)
+}
+
+/// Run a program checked with [`crate::compile_with`] and this library.
+pub fn run_with(
+    program: &Program,
+    lib: &Library,
+    out: Output,
+    options: &Options,
+) -> Result<(), RunError> {
     let structs = program
         .structs
         .iter()
@@ -146,6 +158,7 @@ pub fn run(program: &Program, out: Output, options: &Options) -> Result<(), RunE
         .collect();
     let interp = Interp(Arc::new(Inner {
         functions,
+        natives: lib.natives.clone(),
         structs,
         out,
         stack_reserve: options.stack_reserve,
@@ -223,6 +236,8 @@ impl Interp {
             Type::List(_) => Value::List(Arc::default()),
             Type::Dict(..) => Value::Dict(Arc::default()),
             Type::Set(_) => Value::Set(Arc::default()),
+            // Only in stdlib signatures, never a variable's type.
+            Type::Var(_) | Type::Any => Value::Nil,
             Type::Struct(name) => {
                 let (info, types) = &self.0.structs[name];
                 Value::Struct(
@@ -236,6 +251,13 @@ impl Interp {
     fn call(&self, name: &str, args: Vec<Value>, pos: Pos) -> Result<Value, RuntimeError> {
         spinor::maybe_yield();
         let Some(f) = self.0.functions.get(name) else {
+            if let Some(native) = self.0.natives.get(name) {
+                let mut ctx = Ctx {
+                    out: &self.0.out,
+                    structs: &self.0.structs,
+                };
+                return (native.func)(&mut ctx, args).map_err(|e| self.error(&e.area, e.msg, pos));
+            }
             return err(pos, format!("unknown function `{name}`"));
         };
         // Like Go's stack check in every function prologue, but we cannot
@@ -613,7 +635,7 @@ impl Interp {
                         pos,
                     };
                     spinor::spin(move || {
-                        if let Err(e) = me.builtin(&call, &mut vec![scope]) {
+                        if let Err(e) = me.expr(&Expr::Call(call), &mut vec![scope]) {
                             panic::resume_unwind(Box::new(e));
                         }
                     });

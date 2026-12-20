@@ -45,7 +45,8 @@ fn main() -> ExitCode {
             return ExitCode::from(64);
         }
     };
-    let program = match spine::compile(&src) {
+    let lib = spine_stdlib::library();
+    let program = match spine::compile_with(&src, &lib) {
         Ok(program) => program,
         Err(errors) => {
             for e in errors {
@@ -55,7 +56,7 @@ fn main() -> ExitCode {
         }
     };
     let out: spine::Output = Arc::new(Mutex::new(io::stdout()));
-    match spine::interp::run(&program, out, &options) {
+    match spine::interp::run_with(&program, &lib, out, &options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("{path}: {e}");

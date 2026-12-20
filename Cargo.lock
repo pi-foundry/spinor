@@ -20,6 +20,14 @@ name = "spine-lang-cli"
 version = "0.1.0"
 dependencies = [
  "spine-lang",
+ "spine-lang-stdlib",
+]
+
+[[package]]
+name = "spine-lang-stdlib"
+version = "0.1.0"
+dependencies = [
+ "spine-lang",
 ]
 
 [[package]]

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::lexer::Pos;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Program {
     pub structs: Vec<StructDef>,
     pub functions: Vec<Function>,
@@ -33,6 +33,12 @@ pub enum Type {
     Dict(Box<Type>, Box<Type>),
     /// `set T`: values without repeats, in sorted order.
     Set(Box<Type>),
+    /// A type variable in a stdlib signature, such as `T` in
+    /// `sum(xs list T) T`. Never in a program.
+    Var(String),
+    /// Any value: only in a stdlib signature, as in `printf(f string,
+    /// args ...any)`.
+    Any,
 }
 
 impl fmt::Display for Type {
@@ -50,6 +56,8 @@ impl fmt::Display for Type {
             Type::List(elem) => write!(f, "list {elem}"),
             Type::Dict(key, value) => write!(f, "dict {key} {value}"),
             Type::Set(elem) => write!(f, "set {elem}"),
+            Type::Var(name) => f.write_str(name),
+            Type::Any => f.write_str("any"),
             Type::Tuple(items) => {
                 f.write_str("(")?;
                 for (i, t) in items.iter().enumerate() {

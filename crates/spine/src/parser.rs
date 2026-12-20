@@ -88,6 +88,67 @@ pub fn parse(src: &str) -> Result<Program, ParseError> {
     }
 }
 
+/// A stdlib function's signature, as `Library::func` reads it:
+/// `sqrt(x float) float`, `sum(xs list T) T`, `printf(f string, args
+/// ...any) int`. Single capital letters are type variables.
+pub fn parse_signature(text: &str) -> Result<crate::native::Signature, ParseError> {
+    let tokens = lex(text)?;
+    let mut p = Parser { tokens, i: 0 };
+    let name = p.name("for the function")?;
+    p.expect(Tok::LParen, "after the function name")?;
+    let mut params = Vec::new();
+    let mut variadic = None;
+    if !p.eat(&Tok::RParen) {
+        loop {
+            p.name("for the parameter")?;
+            let rest = p.eat(&Tok::Ellipsis);
+            let ty = if matches!(p.peek(), Tok::Ident(n) if n == "any") {
+                p.advance();
+                Type::Any
+            } else {
+                type_vars(p.ty()?)
+            };
+            if rest {
+                variadic = Some(ty);
+                p.expect(Tok::RParen, "after the `...` parameter, which comes last")?;
+                break;
+            }
+            params.push(ty);
+            if p.eat(&Tok::RParen) {
+                break;
+            }
+            p.expect(Tok::Comma, "between parameters")?;
+        }
+    }
+    let ret = if p.peek() == &Tok::Eof {
+        None
+    } else {
+        Some(type_vars(p.ty()?))
+    };
+    p.expect(Tok::Eof, "after the signature")?;
+    Ok(crate::native::Signature {
+        name,
+        params,
+        variadic,
+        ret,
+    })
+}
+
+/// `T`, `K`, `V`: a single capital letter in a signature is a type variable.
+fn type_vars(ty: Type) -> Type {
+    let boxed = |t: Box<Type>| Box::new(type_vars(*t));
+    match ty {
+        Type::Struct(name) if name.len() == 1 => Type::Var(name),
+        Type::Chan(t) => Type::Chan(boxed(t)),
+        Type::List(t) => Type::List(boxed(t)),
+        Type::Set(t) => Type::Set(boxed(t)),
+        Type::Optional(t) => Type::Optional(boxed(t)),
+        Type::Dict(k, v) => Type::Dict(boxed(k), boxed(v)),
+        Type::Tuple(items) => Type::Tuple(items.into_iter().map(type_vars).collect()),
+        other => other,
+    }
+}
+
 struct Parser {
     tokens: Vec<Token>,
     i: usize,

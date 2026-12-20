@@ -22,8 +22,9 @@ This repository holds two crates:
 
 - **spinor** — the runtime library.
 - **Spine** — a small C-like language that runs on spinor. It shows how a
-  language can host spins. The language is the `spine-lang` crate, and
-  the `spine` command is the `spine-lang-cli` crate.
+  language can host spins. The language is the `spine-lang` crate, its
+  standard library is `spine-lang-stdlib`, and the `spine` command is the
+  `spine-lang-cli` crate.
 
 <p align="center">
   <picture>

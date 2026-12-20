@@ -11,6 +11,8 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["language", "interpreter", "goroutines", "channels", "cli"]
 categories = ["command-line-utilities", "compilers"]
+# The whole-output tests read ../../examples, which is not in the package.
+exclude = ["tests"]
 
 [package.metadata.docs.rs]
 targets = ["x86_64-unknown-linux-gnu"]
@@ -21,3 +23,4 @@ path = "src/main.rs"
 
 [dependencies]
 spine-lang = { path = "../spine", version = "0.1.0" }
+spine-lang-stdlib = { path = "../spine-stdlib", version = "0.1.0" }

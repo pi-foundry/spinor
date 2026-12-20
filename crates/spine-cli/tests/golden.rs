@@ -5,7 +5,7 @@
 //! line `// golden: any order`; its lines are compared sorted.
 //!
 //! After an intended change of output, regenerate the files with
-//! `SPINE_BLESS=1 cargo test -p spine-lang --test golden`, then read the
+//! `SPINE_BLESS=1 cargo test -p spine-lang-cli --test golden`, then read the
 //! diff before committing.
 
 use std::fs;
@@ -18,9 +18,11 @@ fn examples_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
 }
 
-/// Run one program on one worker; return its output and its error, if any.
+/// Run one program on one worker, with the standard library as the
+/// `spine` command loads it; return its output and its error, if any.
 fn run(src: &str) -> (String, Option<String>) {
-    let program = match spine::compile(src) {
+    let lib = spine_stdlib::library();
+    let program = match spine::compile_with(src, &lib) {
         Ok(program) => program,
         Err(errors) => {
             let text: Vec<String> = errors.iter().map(ToString::to_string).collect();
@@ -33,7 +35,7 @@ fn run(src: &str) -> (String, Option<String>) {
         workers: 1,
         ..Options::default()
     };
-    let result = spine::interp::run(&program, out, &options);
+    let result = spine::interp::run_with(&program, &lib, out, &options);
     let text = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
     (text, result.err().map(|e| e.to_string()))
 }

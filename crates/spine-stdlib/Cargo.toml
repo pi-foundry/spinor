@@ -1,0 +1,23 @@
+[package]
+name = "spine-lang-stdlib"
+description = "The standard library of Spine, a small C-like language with spins (goroutines) and channels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["language", "stdlib", "interpreter", "goroutines"]
+categories = ["compilers"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
+
+[lib]
+name = "spine_stdlib"
+path = "src/lib.rs"
+
+[dependencies]
+spine-lang = { path = "../spine", version = "0.1.0" }

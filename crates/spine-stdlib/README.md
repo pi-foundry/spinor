@@ -1,0 +1,37 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" type="image/webp" srcset="https://raw.githubusercontent.com/pi-foundry/spinor/wip/assets/logos/spine-dark.webp">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/pi-foundry/spinor/wip/assets/logos/spine-dark.png">
+    <source type="image/webp" srcset="https://raw.githubusercontent.com/pi-foundry/spinor/wip/assets/logos/spine-light.webp">
+    <img alt="Spine" src="https://raw.githubusercontent.com/pi-foundry/spinor/wip/assets/logos/spine-light.png" width="480">
+  </picture>
+</p>
+
+# spine-lang-stdlib
+
+The standard library of [Spine](https://crates.io/crates/spine-lang), a
+small C-like language with spins (goroutines) and channels. It follows
+the C standard library first, with a few picks from PHP and Python where
+C has nothing, and keeps each area to about 20 functions. Every function
+is always in scope: Spine has no module system.
+
+```rust
+let lib = spine_stdlib::library();
+let program = spine::compile_with(src, &lib)?;
+spine::interp::run_with(&program, &lib, out, &options)?;
+```
+
+The `spine` command
+([spine-lang-cli](https://crates.io/crates/spine-lang-cli)) always loads
+it. A failing function throws Spine's built-in
+`struct Error { string area; string msg; }`.
+
+Areas so far: math (`<math.h>`). More are on the way: input and output
+with C-compatible `printf` and `scanf`, strings, system and time,
+collections, files and directories, and a small TCP and HTTP library.
+
+## License
+
+MIT License - Copyright (c) 2026 Antonio Ognio
+
+Made with ❤ from 🇵🇪. El Perú es clave 🔑.

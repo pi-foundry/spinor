@@ -1,0 +1,24 @@
+//! The standard library of Spine: about 20 functions per area, taken from
+//! the C standard library first, with a few picks from PHP and Python
+//! where C has nothing. Every function is always in scope; there is no
+//! module system.
+//!
+//! ```
+//! let lib = spine_stdlib::library();
+//! let program = spine::compile_with("func main() { print(sqrt(16)); return; }", &lib);
+//! assert!(program.is_ok());
+//! ```
+//!
+//! A failing function throws the built-in `Error{area, msg}`, with the
+//! area naming the part of the library (`"math"`, `"file"`, ...).
+
+mod math;
+
+use spine::native::Library;
+
+/// The whole standard library.
+pub fn library() -> Library {
+    let mut lib = Library::new();
+    math::add(&mut lib);
+    lib
+}

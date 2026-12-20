@@ -1,0 +1,13 @@
+// The math functions of C's <math.h>, from the standard library. They
+// work on floats; an int argument turns into a float on its own.
+
+func main() {
+    print(sqrt(16), pow(2, 10), hypot(3, 4));
+    print(floor(2.7), ceil(2.1), round(2.5), round(-2.5), fabs(-3));
+    print(fmod(7.5, 2), fmod(-7.5, 2));
+    float pi = 4 * atan(1);
+    print(sin(pi / 2), cos(0), atan2(1, 1) * 4 == pi);
+    print(exp(0), log(exp(2)), log10(1000));
+    print(sqrt(-1));                     // NaN, as in C
+    return;
+}

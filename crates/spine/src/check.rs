@@ -14,6 +14,7 @@ use std::fmt;
 
 use crate::ast::*;
 use crate::lexer::Pos;
+use crate::native::{Library, Native};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckError {
@@ -59,10 +60,11 @@ struct Sig {
 }
 
 /// Check a parsed program, filling in receive element types.
-pub fn check(program: &mut Program) -> Result<(), Vec<CheckError>> {
+pub fn check(program: &mut Program, lib: &Library) -> Result<(), Vec<CheckError>> {
     let mut c = Checker {
         structs: HashMap::new(),
         funcs: HashMap::new(),
+        natives: lib.natives.clone(),
         scopes: Vec::new(),
         errors: Vec::new(),
         loops: 0,
@@ -76,6 +78,32 @@ pub fn check(program: &mut Program) -> Result<(), Vec<CheckError>> {
         );
     }
     program.structs.retain(|s| s.name != "Error");
+    // The stdlib's names are taken: always in scope, never redefined.
+    for s in &program.structs {
+        if lib.prelude.structs.iter().any(|p| p.name == s.name) {
+            c.err(s.pos, format!("`{}` is a stdlib struct", s.name));
+        }
+    }
+    for f in &program.functions {
+        if lib.natives.contains_key(&f.name)
+            || lib.prelude.functions.iter().any(|p| p.name == f.name)
+        {
+            c.err(f.pos, format!("`{}` is a stdlib function", f.name));
+        }
+    }
+    // After reporting a clash, keep the stdlib's version, so the stdlib's
+    // own code still checks.
+    program
+        .structs
+        .retain(|s| !lib.prelude.structs.iter().any(|p| p.name == s.name));
+    program.functions.retain(|f| {
+        !lib.natives.contains_key(&f.name)
+            && !lib.prelude.functions.iter().any(|p| p.name == f.name)
+    });
+    program.structs.extend(lib.prelude.structs.iter().cloned());
+    program
+        .functions
+        .extend(lib.prelude.functions.iter().cloned());
     program.structs.insert(0, error_struct());
     c.declare(program);
     for f in &mut program.functions {
@@ -94,6 +122,7 @@ pub fn check(program: &mut Program) -> Result<(), Vec<CheckError>> {
 struct Checker {
     structs: HashMap<String, Vec<(String, Type)>>,
     funcs: HashMap<String, Sig>,
+    natives: HashMap<String, Native>,
     scopes: Vec<HashMap<String, Type>>,
     errors: Vec<CheckError>,
     /// How many loops enclose the statement being checked.
@@ -258,6 +287,7 @@ impl Checker {
             Type::Tuple(items) => items.iter().all(|t| self.has_zero(t)),
             Type::Optional(_) | Type::Nil => true,
             Type::List(_) | Type::Dict(..) | Type::Set(_) => true,
+            Type::Var(_) | Type::Any => false,
             // An unknown struct is reported elsewhere; don't add a second error.
             Type::Struct(name) => self
                 .structs
@@ -1066,6 +1096,64 @@ impl Checker {
         to
     }
 
+    /// A call to a stdlib function: match the arguments against its
+    /// signature, binding type variables such as `T` from the arguments.
+    fn native_call(&mut self, call: &mut Call) -> Option<Ty> {
+        let native = self.natives[&call.name].clone();
+        let sig = &native.sig;
+        let n = sig.params.len();
+        let count_ok = if sig.variadic.is_some() {
+            call.args.len() >= n
+        } else {
+            call.args.len() == n
+        };
+        if !count_ok {
+            let least = if sig.variadic.is_some() {
+                "at least "
+            } else {
+                ""
+            };
+            let msg = format!(
+                "`{}` takes {least}{n} argument(s), got {}",
+                call.name,
+                call.args.len()
+            );
+            self.err(call.pos, msg);
+            return None;
+        }
+        let mut binds = HashMap::new();
+        let mut types = Vec::new();
+        for (i, arg) in call.args.iter_mut().enumerate() {
+            let param = sig.params.get(i).or(sig.variadic.as_ref())?;
+            let want = subst(param, &binds);
+            if !has_vars(&want) {
+                self.expect(arg, &want);
+                types.push(want);
+                continue;
+            }
+            let pos = arg.pos();
+            let got = self.value(arg, None)?;
+            if !unify(&want, &got, &mut binds) {
+                self.err(
+                    pos,
+                    format!("`{}` needs {} here, found {}", call.name, a(&want), a(&got)),
+                );
+                return None;
+            }
+            types.push(got);
+        }
+        if let Some(check) = native.check
+            && let Err(msg) = check(&types)
+        {
+            self.err(call.pos, msg);
+            return None;
+        }
+        Some(match &sig.ret {
+            None => Ty::Void,
+            Some(ret) => Ty::Of(subst(ret, &binds)),
+        })
+    }
+
     fn arity(&mut self, call: &Call, n: usize) -> bool {
         if call.args.len() == n {
             return true;
@@ -1237,6 +1325,9 @@ impl Checker {
                 }
                 Some(Ty::Void)
             }
+            name if !self.funcs.contains_key(name) && self.natives.contains_key(name) => {
+                self.native_call(call)
+            }
             name => {
                 let Some(sig) = self.funcs.get(name) else {
                     let msg = format!("unknown function `{name}`");
@@ -1252,6 +1343,55 @@ impl Checker {
                 Some(ret.map_or(Ty::Void, Ty::Of))
             }
         }
+    }
+}
+
+/// Whether a signature type still holds a variable or `any`.
+fn has_vars(t: &Type) -> bool {
+    match t {
+        Type::Var(_) | Type::Any => true,
+        Type::Chan(t) | Type::List(t) | Type::Set(t) | Type::Optional(t) => has_vars(t),
+        Type::Dict(k, v) => has_vars(k) || has_vars(v),
+        Type::Tuple(items) => items.iter().any(has_vars),
+        _ => false,
+    }
+}
+
+/// A signature type with its bound variables filled in.
+fn subst(t: &Type, binds: &HashMap<String, Type>) -> Type {
+    let boxed = |t: &Type| Box::new(subst(t, binds));
+    match t {
+        Type::Var(v) => binds.get(v).cloned().unwrap_or_else(|| t.clone()),
+        Type::Chan(t) => Type::Chan(boxed(t)),
+        Type::List(t) => Type::List(boxed(t)),
+        Type::Set(t) => Type::Set(boxed(t)),
+        Type::Optional(t) => Type::Optional(boxed(t)),
+        Type::Dict(k, v) => Type::Dict(boxed(k), boxed(v)),
+        Type::Tuple(items) => Type::Tuple(items.iter().map(|t| subst(t, binds)).collect()),
+        other => other.clone(),
+    }
+}
+
+/// Match a signature type against an argument's type, binding variables.
+fn unify(want: &Type, got: &Type, binds: &mut HashMap<String, Type>) -> bool {
+    match (want, got) {
+        (Type::Any, _) => true,
+        (Type::Var(v), _) => match binds.get(v) {
+            Some(bound) => bound == got,
+            None => {
+                binds.insert(v.clone(), got.clone());
+                true
+            }
+        },
+        (Type::Chan(w), Type::Chan(g))
+        | (Type::List(w), Type::List(g))
+        | (Type::Set(w), Type::Set(g))
+        | (Type::Optional(w), Type::Optional(g)) => unify(w, g, binds),
+        (Type::Dict(wk, wv), Type::Dict(gk, gv)) => unify(wk, gk, binds) && unify(wv, gv, binds),
+        (Type::Tuple(w), Type::Tuple(g)) => {
+            w.len() == g.len() && w.iter().zip(g).all(|(w, g)| unify(w, g, binds))
+        }
+        _ => want == got,
     }
 }
 
@@ -1370,7 +1510,7 @@ mod tests {
 
     fn errors(src: &str) -> Vec<String> {
         let mut program = parse(src).unwrap();
-        check(&mut program)
+        check(&mut program, &Library::new())
             .err()
             .unwrap_or_default()
             .into_iter()
@@ -1496,7 +1636,7 @@ mod tests {
         let mut program =
             parse("func main() { chan string c = chan(1); c <- \"a\"; string s = <-c; return; }")
                 .unwrap();
-        check(&mut program).unwrap();
+        check(&mut program, &Library::new()).unwrap();
         let Stmt::Decl {
             value: Some(Expr::Recv { elem, .. }),
             ..

@@ -1,0 +1,284 @@
+//! Functions written in Rust that Spine programs call like their own: the
+//! hook a standard library plugs into. A [`Library`] holds the functions,
+//! with their Spine signatures, and a prelude of Spine code (structs, and
+//! functions written in Spine). Everything in it is always in scope, and a
+//! program cannot define a function or struct with the same name.
+//!
+//! ```
+//! use spine::native::{Ctx, Library, NativeError};
+//! use spine::value::Value;
+//!
+//! fn sqrt(_: &mut Ctx, args: Vec<Value>) -> Result<Value, NativeError> {
+//!     let Value::Float(x) = args[0] else { unreachable!() };
+//!     Ok(Value::Float(x.sqrt()))
+//! }
+//!
+//! let mut lib = Library::new();
+//! lib.func("sqrt(x float) float", sqrt);
+//! let program = spine::compile_with("func main() { print(sqrt(2)); return; }", &lib);
+//! assert!(program.is_ok());
+//! ```
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::ast::{Program, Type};
+use crate::interp::Output;
+use crate::value::{StructInfo, Value};
+
+/// A failure in a stdlib function. The program sees it as a thrown
+/// `Error{area: area, msg: msg}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeError {
+    pub area: String,
+    pub msg: String,
+}
+
+impl NativeError {
+    pub fn new(area: &str, msg: impl Into<String>) -> NativeError {
+        NativeError {
+            area: area.into(),
+            msg: msg.into(),
+        }
+    }
+}
+
+/// What a stdlib function may use while it runs.
+pub struct Ctx<'a> {
+    pub(crate) out: &'a Output,
+    pub(crate) structs: &'a HashMap<String, (Arc<StructInfo>, Vec<Type>)>,
+}
+
+impl Ctx<'_> {
+    /// Where `print` writes (standard output, or a test's buffer).
+    pub fn out(&self) -> &Output {
+        self.out
+    }
+
+    /// A value of a struct from the prelude, with its fields in order.
+    pub fn new_struct(&self, name: &str, fields: Vec<Value>) -> Value {
+        let (info, _) = &self.structs[name];
+        Value::Struct(Arc::clone(info), fields)
+    }
+}
+
+/// A stdlib function: it gets its arguments already checked and converted
+/// to the signature's types, and gives back a value (anything, for a
+/// function with no result).
+pub type NativeFn = fn(&mut Ctx<'_>, Vec<Value>) -> Result<Value, NativeError>;
+
+/// An extra compile-time check for a call, given the argument types (for
+/// example: `sum` needs numbers). `Err` holds the message.
+pub type NativeCheck = fn(&[Type]) -> Result<(), String>;
+
+/// A parsed signature: parameter types, an optional `...` parameter that
+/// takes the rest, and the result type. Types may hold variables (`T`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Signature {
+    pub name: String,
+    pub params: Vec<Type>,
+    pub variadic: Option<Type>,
+    pub ret: Option<Type>,
+}
+
+#[derive(Clone)]
+pub struct Native {
+    pub sig: Signature,
+    pub func: NativeFn,
+    pub check: Option<NativeCheck>,
+}
+
+/// A standard library: stdlib functions and a Spine prelude.
+#[derive(Clone, Default)]
+pub struct Library {
+    pub(crate) natives: HashMap<String, Native>,
+    pub(crate) prelude: Program,
+}
+
+impl Library {
+    /// An empty library: only the language's own built-ins.
+    pub fn new() -> Library {
+        Library::default()
+    }
+
+    /// Add a function. `sig` is its Spine signature without `func`, such as
+    /// `"pow(x float, y float) float"`. Panics on a bad signature, which is
+    /// a bug in the library, not in a program.
+    pub fn func(&mut self, sig: &str, func: NativeFn) -> &mut Library {
+        self.func_checked(sig, func, None)
+    }
+
+    /// Like [`Library::func`], with an extra check on the argument types.
+    pub fn func_checked(
+        &mut self,
+        sig: &str,
+        func: NativeFn,
+        check: Option<NativeCheck>,
+    ) -> &mut Library {
+        let sig = crate::parser::parse_signature(sig)
+            .unwrap_or_else(|e| panic!("bad stdlib signature `{sig}`: {e}"));
+        let name = sig.name.clone();
+        let old = self
+            .natives
+            .insert(name.clone(), Native { sig, func, check });
+        assert!(old.is_none(), "stdlib function `{name}` is defined twice");
+        self
+    }
+
+    /// Add Spine code: structs and functions every program can use.
+    /// Panics if it does not parse.
+    pub fn prelude(&mut self, src: &str) -> &mut Library {
+        let program =
+            crate::parser::parse(src).unwrap_or_else(|e| panic!("bad stdlib prelude: {e}"));
+        self.prelude.structs.extend(program.structs);
+        self.prelude.functions.extend(program.functions);
+        self
+    }
+
+    /// The names of every function the library adds, sorted.
+    pub fn function_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .natives
+            .keys()
+            .cloned()
+            .chain(self.prelude.functions.iter().map(|f| f.name.clone()))
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+    use crate::Options;
+
+    fn sum(_: &mut Ctx, args: Vec<Value>) -> Result<Value, NativeError> {
+        let Value::List(items) = &args[0] else {
+            unreachable!()
+        };
+        Ok(match items.first() {
+            Some(Value::Float(_)) => Value::Float(
+                items
+                    .iter()
+                    .map(|v| if let Value::Float(x) = v { *x } else { 0.0 })
+                    .sum(),
+            ),
+            _ => Value::Int(
+                items
+                    .iter()
+                    .map(|v| if let Value::Int(n) = v { *n } else { 0 })
+                    .sum(),
+            ),
+        })
+    }
+
+    fn numbers(types: &[Type]) -> Result<(), String> {
+        match &types[0] {
+            Type::List(t) if matches!(**t, Type::Int | Type::Float) => Ok(()),
+            other => Err(format!("`sum` needs a list of numbers, found a {other}")),
+        }
+    }
+
+    fn count(_: &mut Ctx, args: Vec<Value>) -> Result<Value, NativeError> {
+        Ok(Value::Int(args.len() as i64 - 1))
+    }
+
+    fn fail(_: &mut Ctx, args: Vec<Value>) -> Result<Value, NativeError> {
+        Err(NativeError::new("test", format!("failed on {}", args[0])))
+    }
+
+    fn get(_: &mut Ctx, args: Vec<Value>) -> Result<Value, NativeError> {
+        let Value::Dict(d) = &args[0] else {
+            unreachable!()
+        };
+        Ok(d.get(&crate::value::Key(args[1].clone()))
+            .cloned()
+            .unwrap_or_else(|| args[2].clone()))
+    }
+
+    fn lib() -> Library {
+        let mut lib = Library::new();
+        lib.func_checked("sum(xs list T) T", sum, Some(numbers))
+            .func("count(label string, rest ...any) int", count)
+            .func("fail(x int)", fail)
+            .func("get(d dict K V, key K, default V) V", get)
+            .prelude("struct Pair { int a; int b; } func swap(p Pair) Pair { return Pair{a: p.b, b: p.a}; }");
+        lib
+    }
+
+    fn errors(src: &str) -> Vec<String> {
+        match crate::compile_with(src, &lib()) {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors.into_iter().map(|e| e.msg).collect(),
+        }
+    }
+
+    fn output(src: &str) -> String {
+        let lib = lib();
+        let program = crate::compile_with(src, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+        let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+        let out: Output = buf.clone();
+        let options = Options {
+            workers: 1,
+            ..Options::default()
+        };
+        crate::interp::run_with(&program, &lib, out, &options).unwrap();
+        String::from_utf8(buf.lock().unwrap().clone()).unwrap()
+    }
+
+    #[test]
+    fn generic_variadic_and_prelude_calls() {
+        let src = r#"
+            func main() {
+                list float fs = [1, 2.5];
+                dict string int d = {"a": 1};
+                print(sum([1, 2, 3]), sum(fs), count("x", 1, "two", [3]), count("none"));
+                print(get(d, "a", 0), get(d, "b", -1), swap(Pair{a: 1, b: 2}));
+                spin count("in a spin");
+                try {
+                    fail(7);
+                } catch (Error e) {
+                    print(e.area, e.msg);
+                }
+                return;
+            }"#;
+        assert_eq!(
+            output(src),
+            "6 3.5 3 0\n1 -1 Pair{a: 2, b: 1}\ntest failed on 7\n"
+        );
+    }
+
+    #[test]
+    fn stdlib_calls_are_type_checked() {
+        let call = |body: &str| errors(&format!("func main() {{ {body} return; }}"));
+        assert_eq!(
+            call(r#"print(sum(["a"]));"#),
+            ["`sum` needs a list of numbers, found a list string"]
+        );
+        assert_eq!(
+            call(r#"dict string int d; print(get(d, 1, 0));"#),
+            ["expected a string, found an int"]
+        );
+        assert_eq!(
+            call(r#"print(sum(1));"#),
+            ["`sum` needs a list T here, found an int"]
+        );
+        assert_eq!(
+            call("count();"),
+            ["`count` takes at least 1 argument(s), got 0"]
+        );
+        assert_eq!(
+            call("int x = fail(1);"),
+            ["expected an int, but this call returns nothing"]
+        );
+        assert_eq!(
+            errors(
+                "func sum(x int) int { return x; } struct Pair { int x; } func main() { return; }"
+            ),
+            ["`sum` is a stdlib function", "`Pair` is a stdlib struct"]
+        );
+    }
+}
