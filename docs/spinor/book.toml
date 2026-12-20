@@ -6,8 +6,8 @@ language = "en"
 src = "src"
 
 [output.html]
-# The path the book is served under; sites/build.sh sets it from the
-# site's base path.
+# The path the book is served under on the website. The website repo
+# (pi-foundry/pi-foundry.github.io) sets it again when it builds the book.
 site-url = "/spinor/docs/"
 git-repository-url = "https://github.com/pi-foundry/spinor"
 default-theme = "navy"

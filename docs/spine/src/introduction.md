@@ -17,7 +17,7 @@ purpose: small enough to learn in an afternoon, large enough for real toy
 programs.
 
 ```c
-{{#include ../../../../examples/structs.spn}}
+{{#include ../../../examples/structs.spn}}
 ```
 
 This book covers:

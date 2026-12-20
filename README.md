@@ -206,13 +206,22 @@ numbers as a rough guide, not a precise benchmark.
 - Inside a spin, do not hold a mutex guard or a thread-local value across a
   call that can switch: the spin may continue on another thread.
 
-## Websites and docs
+## Docs and websites
 
-The websites and the two mdBook docs books live in [`sites/`](sites/), and
-a GitHub Actions workflow publishes them to
+The two docs books, written with [mdBook](https://rust-lang.github.io/mdBook/),
+live next to the code in [`docs/spinor`](docs/spinor) and
+[`docs/spine`](docs/spine). They include the agent skills and
+[`docs/DESIGN.md`](docs/DESIGN.md), so each text is written once.
+
+```sh
+mdbook serve docs/spine        # http://localhost:3000
+```
+
+The websites are in their own repository,
+[pi-foundry/pi-foundry.github.io](https://github.com/pi-foundry/pi-foundry.github.io),
+which builds these books into
 [pi-foundry.github.io/spinor](https://pi-foundry.github.io/spinor/) and
-[pi-foundry.github.io/spine](https://pi-foundry.github.io/spine/). See
-[`sites/README.md`](sites/README.md) to build them locally.
+[pi-foundry.github.io/spine](https://pi-foundry.github.io/spine/).
 
 ## Agent skills
 

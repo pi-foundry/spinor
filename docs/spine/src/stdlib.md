@@ -32,7 +32,7 @@ gives NaN (`sqrt(-1)`), not an error.
 | `fabs(x)`, `fmod(x, y)`, `hypot(x, y)` | Absolute value, remainder with the sign of `x`, and `sqrt(x*x + y*y)`. |
 
 ```c
-{{#include ../../../../examples/math.spn}}
+{{#include ../../../examples/math.spn}}
 ```
 
 ## Coming next

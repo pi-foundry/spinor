@@ -2,6 +2,5 @@ target/
 .development/
 ENGINEERING.md
 
-# Website builds
-/_site/
-/sites/*/docs/book/
+# mdBook output
+/docs/*/book/
