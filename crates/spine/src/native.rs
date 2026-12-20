@@ -126,6 +126,40 @@ impl Ctx<'_> {
         let (info, _) = &self.structs[name];
         Value::Struct(Arc::clone(info), fields)
     }
+
+    /// A struct type of the program or the prelude: its field names and
+    /// field types, in order. `None` for a name that is not a struct.
+    pub fn struct_type(&self, name: &str) -> Option<(&Arc<StructInfo>, &[Type])> {
+        self.structs
+            .get(name)
+            .map(|(info, types)| (info, types.as_slice()))
+    }
+
+    /// The zero value of `ty`, as a variable declared without a value gets
+    /// it, or `None` for a type that has none (a channel, a handle, or a
+    /// struct holding one).
+    pub fn zero(&self, ty: &Type) -> Option<Value> {
+        Some(match ty {
+            Type::Int => Value::Int(0),
+            Type::Float => Value::Float(0.0),
+            Type::Char => Value::Char('\0'),
+            Type::Bool => Value::Bool(false),
+            Type::Str => Value::Str("".into()),
+            Type::Optional(_) | Type::Nil => Value::Nil,
+            Type::List(_) => Value::List(Arc::default()),
+            Type::Dict(..) => Value::Dict(Arc::default()),
+            Type::Set(_) => Value::Set(Arc::default()),
+            Type::Tuple(items) => {
+                Value::Tuple(items.iter().map(|t| self.zero(t)).collect::<Option<_>>()?)
+            }
+            Type::Struct(name) => {
+                let (info, types) = self.structs.get(name)?;
+                let fields = types.iter().map(|t| self.zero(t)).collect::<Option<_>>()?;
+                Value::Struct(Arc::clone(info), fields)
+            }
+            Type::Chan(_) | Type::Var(_) | Type::Any => return None,
+        })
+    }
 }
 
 /// A stdlib function: it gets its arguments already checked and converted

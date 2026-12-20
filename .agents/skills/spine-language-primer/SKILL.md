@@ -354,20 +354,55 @@ A failing function throws `Error { string area; string msg; }`.
   area `"file"`.
 - **Math:** `sqrt pow exp log log10 sin cos tan asin acos atan atan2 floor
   ceil round fabs fmod hypot`, on floats (ints convert on their own).
-- **Network (no TLS):** `Socket s = tcp_connect(host, port);`,
-  `chan Socket conns = tcp_listen("127.0.0.1:8080");` (`":8080"` = every
-  interface), `sock_read(s, max)` (`""` at the end), `sock_readline(s)`
-  (`string?` with its newline), `sock_write(s, data) sock_close(s)`.
-  HTTP: `HttpResponse r = http_get(url);` and
-  `http_post(url, content_type, body)` give `r.status r.headers r.body`
-  (header names lowercase; a 404 is not an error).
-  `chan HttpRequest reqs = http_listen(address);` then
-  `for (HttpRequest q in reqs) { q.reply <- HttpResponse{status: 200, headers: h, body: "hi"}; }`;
-  `q.path` keeps its query. `urlencode urldecode` as PHP. Calls wait on
-  helper threads, so other spins keep running; closing the listen
-  channel stops the server. Errors throw area `"net"` or `"http"`.
-  Arguments of `spin f(<-c)` are read before the spin starts, so that
-  `<-c` waits in the caller.
+- **TCP:** `Socket s = tcp_connect(host, port);`,
+  `chan Socket conns = tcp_listen("127.0.0.1:9000");` (`":9000"` = every
+  interface; close the channel to stop), `sock_read(s, max)` (what has
+  arrived, `""` at the end), `sock_readline(s)` (`string?` with its
+  newline), `sock_write(s, data)`, `sock_timeout(s, ms)` (a deadline per
+  call; throws "timed out"), `sock_close(s)`. Errors: area `"net"`.
+- **HTTP server:** `HttpServer s = http_server(":8080");` (`"127.0.0.1:0"`
+  = any free port, then `http_address(s)`), `http_route(s, "GET",
+  "/users/{id}")` (methods `GET POST PUT PATCH DELETE HEAD OPTIONS`, `"*"`,
+  or `"WS"` for WebSockets; `{*rest}` takes the rest of the path),
+  `http_static(s, "/static", folder)`, `http_limits(s, max_body,
+  timeout_ms)`, `http_tls(s, cert_pem, key_pem)`, then
+  `chan HttpRequest reqs = http_start(s);` and
+  `for (HttpRequest r in reqs) { respond(r, resp_text(200, "hi")); }`.
+  `HttpRequest` has `method path route params query headers cookies form
+  body remote websocket` (dicts of strings; header names lowercase;
+  `route` is the pattern that matched). Build answers with `resp_text
+  resp_html resp_json(status, x) resp_bytes resp_redirect(url)`, and
+  `set_cookie(resp, name, value, "Path=/; HttpOnly")`. `respond` returns
+  false when the request already timed out. Unmatched paths get 404, wrong
+  methods 405, big bodies 413 without reaching the program.
+  `http_stop(s, grace_ms)` finishes requests in progress, then closes the
+  channel. Wrap handler code in `try`/`catch` and answer errors: an
+  uncaught error in any spin ends the program.
+- **HTTP client:** `HttpResponse r = http_get(url);`,
+  `http_post(url, content_type, body)`, `http_request(method, url,
+  headers, body, timeout_ms)`; `http` and `https`; a 404 is a response,
+  not an error; redirects are not followed. Errors: area `"http"`.
+- **JSON:** `json_encode(x)`, `json_pretty(x)`, `json_valid(s)`, and
+  `Person p = json_decode(s);` (the type comes from where the value goes;
+  missing fields get zero values; `null` only for `T?`). Errors name the
+  place: `$.items[2].price: expected a float, found a string`.
+- **Templates (Jinja syntax, MiniJinja):** `template_dir(folder)`, then
+  `render("page.html", data)` or `render_string(src, data)`; `data` is a
+  struct or dict. `.html` files and `render_string` escape HTML; `|safe`
+  for trusted HTML. `{% extends %}`, `{% block %}`, `{% include %}`,
+  `{% for x in xs %}`, `{% if %}`, filters `upper lower title length
+  default join round urlencode tojson`.
+- **WebSockets:** on a `"WS"` route, `WebSocket ws = ws_accept(r);`, then
+  `for (WsMessage m in ws_messages(ws)) { ... }` (`m.text`, `m.bytes`,
+  `m.binary`; ends when the socket closes), `ws_send(ws, text)` and
+  `ws_send_bytes(ws, list int)` (false when closed, or when the client
+  fell 64 messages behind and was cut off), `ws_close(ws)`, `ws_id(ws)` (a
+  key for a dict of members). `ws_connect("ws://...")` is a client.
+  Keep shared state (rooms, members) in one hub spin fed by a channel.
+- **Logging and time:** `log_info(msg, {"key": "value"})`, `log_warn`,
+  `log_error` (JSON lines on stderr), `time_ms()`, `iso_time(ms)`.
+- **Gotcha:** arguments of `spin f(<-c)` are read before the spin starts,
+  so that `<-c` waits in the caller.
 
 
 ## Concurrency rules

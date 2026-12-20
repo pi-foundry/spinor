@@ -1,0 +1,11 @@
+GET            200 {"method":"GET","path":"/echo/ana","route":"/echo/{name}","params":{"name":"ana"},"query":{"lang":"es","tag":"a b"},"cookies":{},"form":{},"body":"","agent":"spine"}
+POST form      200 {"method":"POST","path":"/echo/bo","route":"/echo/{name}","params":{"name":"bo"},"query":{},"cookies":{},"form":{"name":"Bo Li","note":"5 < 6 & 7"},"body":"name=Bo+Li&note=5+%3C+6+%26+7","agent":"spine"}
+PUT            200 {"method":"PUT","path":"/echo/cy","route":"/echo/{name}","params":{"name":"cy"},"query":{},"cookies":{"visits":"41"},"form":{},"body":"plain body","agent":"spine-check"}
+set-cookie: visits=42; HttpOnly; Path=/
+sum            200 {"total":42}
+bad sum        400 {"status":400,"error":"$.numbers[1]: expected an int, found a string"}
+not JSON       400 {"status":400,"error":"bad JSON: key must be a string at line 1 column 2"}
+too big        413 the body is over the limit of 4096 bytes
+no route       404 no page at /nowhere
+wrong method   405 GET is not allowed on /sum
+http error: cannot connect: true

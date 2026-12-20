@@ -1252,7 +1252,7 @@ impl Checker {
 
     /// A call to a stdlib function: match the arguments against its
     /// signature, binding type variables such as `T` from the arguments.
-    fn native_call(&mut self, call: &mut Call) -> Option<Ty> {
+    fn native_call(&mut self, call: &mut Call, hint: Option<&Type>) -> Option<Ty> {
         let native = self.natives[&call.name].clone();
         let sig = &native.sig;
         let n = sig.params.len();
@@ -1332,7 +1332,29 @@ impl Checker {
             self.err(call.pos, msg);
             return None;
         }
-        let ret = sig.ret.as_ref().map(|ret| subst(ret, &binds));
+        let mut ret = sig.ret.as_ref().map(|ret| subst(ret, &binds));
+        // A result type that no argument fixes, such as `T` in
+        // `json_decode(s string) T`, comes from where the value goes:
+        // `Person p = json_decode(s);`.
+        if let Some(r) = &ret
+            && has_vars(r)
+        {
+            match hint {
+                Some(want) if !has_vars(want) && unify(r, want, &mut binds) => {
+                    ret = Some(subst(r, &binds));
+                }
+                _ => {
+                    self.err(
+                        call.pos,
+                        format!(
+                            "`{}` needs to know the type it returns: use it where a type is given, as in `Person p = {}(...);`",
+                            call.name, call.name
+                        ),
+                    );
+                    return None;
+                }
+            }
+        }
         call.ret = ret.clone();
         Some(ret.map_or(Ty::Void, Ty::Of))
     }
@@ -1515,7 +1537,7 @@ impl Checker {
                 Some(Ty::Void)
             }
             name if !self.funcs.contains_key(name) && self.natives.contains_key(name) => {
-                self.native_call(call)
+                self.native_call(call, hint)
             }
             name => {
                 let Some(sig) = self.funcs.get(name) else {

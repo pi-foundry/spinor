@@ -1,0 +1,108 @@
+// An HTTP echo service: every request comes back as JSON.
+//
+//   spine examples/web/echo/echo.spn            serve on http://127.0.0.1:8080
+//   spine examples/web/echo/echo.spn --check    run a scripted test instead
+//
+// golden: args --check
+
+// What /echo returns: the request, as the program sees it.
+struct Echo {
+    string method;
+    string path;
+    string route;
+    dict string string params;
+    dict string string query;
+    dict string string cookies;
+    dict string string form;
+    string body;
+    string agent;
+}
+
+struct Sum {
+    list int numbers;
+}
+
+struct Problem {
+    int status;
+    string error;
+}
+
+func answer(r HttpRequest) HttpResponse {
+    if (r.route == "/sum") {
+        // A body that is not the JSON we expect throws; the caller turns it
+        // into a 400.
+        Sum s = json_decode(r.body);
+        int total = 0;
+        for (int n in s.numbers) {
+            total = total + n;
+        }
+        return resp_json(200, {"total": total});
+    }
+    Echo e = Echo{method: r.method, path: r.path, route: r.route, params: r.params,
+                  query: r.query, cookies: r.cookies, form: r.form, body: r.body,
+                  agent: get(r.headers, "user-agent", "")};
+    HttpResponse resp = resp_json(200, e);
+    int visits = atoi(get(r.cookies, "visits", "0")) + 1;
+    set_cookie(resp, "visits", $"{visits}", "Path=/; HttpOnly");
+    return resp;
+}
+
+func serve(requests chan HttpRequest) {
+    for (HttpRequest r in requests) {
+        try {
+            respond(r, answer(r));
+        } catch (Error e) {
+            respond(r, resp_json(400, Problem{status: 400, error: e.msg}));
+        }
+    }
+    return;
+}
+
+func show(label string, r HttpResponse) {
+    print($"{label,-14} {r.status} {r.body}");
+    return;
+}
+
+func check(base string) {
+    show("GET", http_get(base + "/echo/ana?lang=es&tag=a+b"));
+    show("POST form", http_post(base + "/echo/bo", "application/x-www-form-urlencoded",
+                                "name=Bo+Li&note=" + urlencode("5 < 6 & 7")));
+    dict string string h = {"Cookie": "visits=41", "User-Agent": "spine-check"};
+    HttpResponse r = http_request("PUT", base + "/echo/cy", h, "plain body", 5000);
+    show("PUT", r);
+    print("set-cookie:", r.headers["set-cookie"]);
+    show("sum", http_post(base + "/sum", "application/json", "{\"numbers\": [1, 2, 39]}"));
+    show("bad sum", http_post(base + "/sum", "application/json", "{\"numbers\": [1, \"two\"]}"));
+    show("not JSON", http_post(base + "/sum", "application/json", "{numbers"));
+    show("too big", http_post(base + "/echo/x", "text/plain", str_repeat("x", 5000)));
+    show("no route", http_get(base + "/nowhere"));
+    show("wrong method", http_get(base + "/sum"));
+    try {
+        http_get("http://127.0.0.1:1/");
+    } catch (Error e) {
+        print(e.area, "error: cannot connect:", strstr(e.msg, "cannot connect") != nil);
+    }
+    return;
+}
+
+func main() {
+    bool checking = argc() > 1 && argv()[1] == "--check";
+    string address = ":8080";
+    if (checking) {
+        address = "127.0.0.1:0";        // any free port
+    }
+    HttpServer s = http_server(address);
+    http_route(s, "*", "/echo/{name}");  // any method
+    http_route(s, "POST", "/sum");
+    http_limits(s, 4096, 10000);        // 4 KiB bodies, 10 s to answer
+    chan HttpRequest requests = http_start(s);
+    spin serve(requests);
+    if (!checking) {
+        print("echo on http://" + http_address(s) + "/echo/you");
+        chan bool forever = chan(0);
+        <-forever;
+    }
+    check("http://" + http_address(s));
+    http_stop(s, 1000);                 // finish requests in progress, then stop
+    return;
+}

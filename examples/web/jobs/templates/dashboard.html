@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ title }}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+    h1 { color: #14a3b8; }
+    .job { margin: .5rem 0; }
+    progress { width: 100%; }
+  </style>
+</head>
+<body>
+  <h1>{{ title }}</h1>
+  <form id="start">
+    <label>Steps <input id="steps" type="number" min="1" max="100" value="20"></label>
+    <button>Start a job</button>
+  </form>
+  <div id="jobs"></div>
+  <script>
+    const jobs = document.getElementById("jobs");
+    const bars = {};
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    const socket = new WebSocket(scheme + "//" + location.host + "/progress");
+    socket.onmessage = (m) => {
+      const p = JSON.parse(m.data);
+      let row = bars[p.job];
+      if (!row) {
+        row = document.createElement("div");
+        row.className = "job";
+        row.label = document.createElement("div");
+        row.bar = document.createElement("progress");
+        row.append(row.label, row.bar);
+        jobs.prepend(row);
+        bars[p.job] = row;
+      }
+      row.label.textContent = "Job " + p.job + ": " + p.done + " of " + p.steps + " (" + p.state + ")";
+      row.bar.max = p.steps;
+      row.bar.value = p.done;
+    };
+    document.getElementById("start").onsubmit = (e) => {
+      e.preventDefault();
+      fetch("/jobs?steps=" + encodeURIComponent(document.getElementById("steps").value), {method: "POST"});
+    };
+  </script>
+</body>
+</html>

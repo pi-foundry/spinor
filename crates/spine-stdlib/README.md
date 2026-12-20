@@ -33,9 +33,16 @@ math (`<math.h>`), system and time (`<stdlib.h>` and `<time.h>`),
 Python-style collection helpers, Go-style `WaitGroup` and `Mutex`, and
 files and folders (C's `FILE` functions and PHP's file functions),
 C's constants (`EOF`, `RAND_MAX`, `M_PI`, `stdin`, `stdout`, `stderr`),
-and the network: TCP sockets and a small HTTP/1.1 client and server
-without TLS. A network call waits on a helper thread, so the other spins
-keep running.
+and web applications: TCP sockets, an HTTP server with routes, static
+files, limits, graceful shutdown and optional TLS, an HTTP client,
+WebSockets, JSON mapped to Spine's types, Jinja-style templates and
+structured logging.
+
+The web parts use established crates (axum and hyper, reqwest, rustls,
+tokio-tungstenite, serde_json and MiniJinja) on a small tokio runtime.
+A spin that waits on the network parks without holding a worker thread;
+`spine_stdlib::bridge` is the code that connects the two, and custom
+hosts may use it for crates of their own.
 
 ## License
 

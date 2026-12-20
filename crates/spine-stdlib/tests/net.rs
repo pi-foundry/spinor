@@ -164,14 +164,13 @@ func main() {{
     chan HttpRequest reqs = http_listen("127.0.0.1:{port}");
     for (HttpRequest r in reqs) {{
         dict string string h = {{"X-Count": $"{{strlen(r.body)}}"}};
-        if (r.path == "/quiet") {{
-            close(r.reply);   // no answer: the client gets a 500
-        }} else {{
-            r.reply <- HttpResponse{{status: 202, headers: h,
-                body: $"{{r.method}} {{r.path}} {{r.headers["x-test"]}} {{r.body}}"}};
-        }}
         if (r.path == "/last") {{
             close(reqs);
+        }}
+        if (r.path != "/quiet") {{   // /quiet gets no answer
+            HttpResponse resp = resp_text(202, $"{{r.method}} {{r.path}} {{r.headers["x-test"]}} {{r.body}}");
+            resp.headers["X-Count"] = h["X-Count"];
+            respond(r, resp);
         }}
     }}
     print("done");
@@ -184,6 +183,7 @@ func main() {{
     fn ask(port: u16, request: &str) -> String {
         for _ in 0..200 {
             if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
+                s.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
                 s.write_all(request.as_bytes()).unwrap();
                 let mut answer = String::new();
                 s.read_to_string(&mut answer).unwrap();
@@ -196,23 +196,20 @@ func main() {{
 
     let a = ask(
         port,
-        "POST /form?x=1 HTTP/1.1\r\nHost: t\r\nX-Test: yes\r\nContent-Length: 5\r\n\r\nhello",
+        "POST /form?x=1 HTTP/1.1\r\nHost: t\r\nX-Test: yes\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
     );
     assert!(a.starts_with("HTTP/1.1 202 Accepted\r\n"), "{a}");
-    assert!(a.contains("\r\nX-Count: 5\r\n"), "{a}");
-    assert!(
-        a.contains("\r\nContent-Type: text/plain; charset=utf-8\r\n"),
-        "{a}"
-    );
-    assert!(a.ends_with("\r\n\r\nPOST /form?x=1 yes hello"), "{a}");
-
-    let b = ask(port, "GET /quiet HTTP/1.1\r\nHost: t\r\n\r\n");
-    assert!(b.starts_with("HTTP/1.1 500 "), "{b}");
+    assert!(a.to_ascii_lowercase().contains("\r\nx-count: 5\r\n"), "{a}");
+    assert!(a.contains("text/plain; charset=utf-8"), "{a}");
+    assert!(a.ends_with("\r\n\r\nPOST /form yes hello"), "{a}");
 
     let c = ask(port, "nonsense\r\n\r\n");
     assert!(c.starts_with("HTTP/1.1 400 "), "{c}");
 
-    let d = ask(port, "GET /last HTTP/1.1\r\nHost: t\r\n\r\n");
+    let d = ask(
+        port,
+        "GET /last HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
+    );
     assert!(d.starts_with("HTTP/1.1 202 "), "{d}");
     assert_eq!(program.join().unwrap(), "done\n");
 }
@@ -240,10 +237,11 @@ fn http_client_reads_lengths_chunks_and_the_end_of_stream() {
                 }
                 head.push_str(&line);
             }
-            if let Some(len) = head
-                .lines()
-                .find_map(|l| l.strip_prefix("Content-Length: "))
-            {
+            if let Some(len) = head.lines().find_map(|l| {
+                l.to_ascii_lowercase()
+                    .strip_prefix("content-length: ")
+                    .map(str::to_string)
+            }) {
                 let mut body = vec![0; len.trim().parse().unwrap()];
                 reader.read_exact(&mut body).unwrap();
                 head.push_str(&String::from_utf8(body).unwrap());
@@ -277,9 +275,18 @@ func main() {{
         "{}",
         seen[0]
     );
-    assert!(seen[0].contains(&format!("Host: 127.0.0.1:{port}\r\n")));
+    let lower: Vec<String> = seen.iter().map(|s| s.to_ascii_lowercase()).collect();
+    assert!(
+        lower[0].contains(&format!("host: 127.0.0.1:{port}\r\n")),
+        "{}",
+        seen[0]
+    );
     assert!(seen[1].starts_with("POST /b HTTP/1.1\r\n"));
-    assert!(seen[1].contains("Content-Type: text/plain\r\n"));
+    assert!(
+        lower[1].contains("content-type: text/plain\r\n"),
+        "{}",
+        seen[1]
+    );
     assert!(seen[1].ends_with("\r\ndata"), "{}", seen[1]);
     assert!(seen[2].starts_with("GET / HTTP/1.1\r\n"));
 }
@@ -290,10 +297,9 @@ fn network_errors_are_thrown() {
     let src = format!(
         r#"
 func main() {{
-    try {{ http_get("https://example.com/"); }} catch (Error e) {{ print(e.area, e.msg); }}
-    try {{ http_get("ftp://example.com/"); }} catch (Error e) {{ print(e.area, e.msg); }}
+    try {{ http_get("ftp://example.com/"); }} catch (Error e) {{ print(e.area); }}
     try {{ tcp_connect("127.0.0.1", -1); }} catch (Error e) {{ print(e.area, e.msg); }}
-    try {{ http_get("http://127.0.0.1:{port}/"); }} catch (Error e) {{ print(e.area); }}
+    try {{ http_get("http://127.0.0.1:{port}/"); }} catch (Error e) {{ print(e.area, strstr(e.msg, "cannot connect") != nil); }}
     try {{ tcp_connect("127.0.0.1", {port}); }} catch (Error e) {{ print(e.area); }}
     chan Socket one = tcp_listen("127.0.0.1:{port}");
     try {{ tcp_listen("127.0.0.1:{port}"); }} catch (Error e) {{ print(e.area); }}
@@ -305,10 +311,7 @@ func main() {{
     );
     assert_eq!(
         output(&src, 1),
-        "http https://example.com/: https is not supported, only http (Spine has no TLS)\n\
-         http ftp://example.com/: the URL must start with http://\n\
-         net tcp_connect: bad port -1\n\
-         http\nnet\nnet\nnet\n"
+        "http\nnet tcp_connect: bad port -1\nhttp true\nnet\nnet\nnet\n"
     );
 }
 

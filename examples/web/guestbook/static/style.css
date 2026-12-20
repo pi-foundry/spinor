@@ -1,0 +1,8 @@
+body { font-family: Georgia, serif; max-width: 38rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+h1 { color: #14a3b8; }
+form { display: grid; gap: .5rem; margin: 1.5rem 0; }
+textarea { min-height: 5rem; }
+article { border-top: 1px solid #ddd; padding: .5rem 0; }
+time { color: #888; font-size: .85em; }
+.error { color: #b00020; }
+footer { margin-top: 3rem; color: #888; font-size: .8em; }

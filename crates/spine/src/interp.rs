@@ -426,7 +426,27 @@ impl Interp {
             state: &self.0.state,
             ret,
         };
-        let value = (native.func)(&mut ctx, args).map_err(|e| self.error(&e.area, e.msg, pos));
+        // A panic in a Rust function becomes an Error the program can
+        // catch, instead of ending the run. `exit` and `abort` go on up.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            (native.func)(&mut ctx, args)
+        }));
+        let value = match result {
+            Ok(result) => result.map_err(|e| self.error(&e.area, e.msg, pos)),
+            Err(payload) if payload.is::<ExitRequest>() => std::panic::resume_unwind(payload),
+            Err(payload) => {
+                let why = payload
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| payload.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "no message".into());
+                Err(self.error(
+                    "native",
+                    format!("a Rust function failed (it panicked: {why})"),
+                    pos,
+                ))
+            }
+        };
         (value, ctx.outs)
     }
 
@@ -1079,6 +1099,14 @@ fn cast(value: Value, to: &Type, pos: Pos) -> Result<Value, RuntimeError> {
         (v @ (Value::Int(_) | Value::Float(_) | Value::Char(_) | Value::Bool(_)), Type::Str) => {
             Value::Str(v.to_string().into())
         }
+        // Taking the value out of an optional: `(Node) next`, `(File) f`.
+        (v @ Value::Struct(..), Type::Struct(name)) if v.type_name() == *name => v,
+        (Value::Handle(h), Type::Struct(name)) if *h.kind == **name => Value::Handle(h),
+        (v @ Value::List(_), Type::List(_))
+        | (v @ Value::Dict(_), Type::Dict(..))
+        | (v @ Value::Set(_), Type::Set(_))
+        | (v @ Value::Tuple(_), Type::Tuple(_))
+        | (v @ Value::Chan(_), Type::Chan(_)) => v,
         (v, to) => return err(pos, format!("cannot cast a {} to {to}", v.type_name())),
     };
     Ok(out)

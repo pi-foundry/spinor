@@ -129,6 +129,15 @@ The rules in short:
 - **One file, one program.** No modules.
 - A type checker finds mistakes before the program runs. If every spin is
   blocked, the program stops with a deadlock error, like Go.
+- **Web applications:** an HTTP server with routes, templates, JSON,
+  WebSockets and optional TLS, in the standard library. Each request
+  arrives as a value on a channel; spins waiting on the network do not
+  hold worker threads. See [`examples/web/`](examples/web/): a JSON API, a
+  guestbook, a chat with rooms, and a job dashboard.
+- **Custom hosts:** a Rust program can add its own functions (a database,
+  say) and run Spine programs as `spine` does;
+  [`examples/web/guestbook-sqlite/`](examples/web/guestbook-sqlite/) adds
+  SQLite.
 
 More examples are in [`examples/`](examples/).
 
@@ -143,6 +152,8 @@ cargo test
 cargo run --bin spine -- examples/pingpong.spn
 cargo run --bin spine -- examples/structs.spn
 cargo run --bin spine -- --workers 1 examples/interleave.spn   # one thread, fixed order
+cargo run --bin spine -- examples/web/chat/chat.spn             # then open http://127.0.0.1:8080/
+cargo run -p spine-sqlite-host -- examples/web/guestbook-sqlite/guestbook.spn
 cargo run --release --bin spine -- examples/parallel.spn       # one worker per CPU
 cargo run --release -p spinor --example parallel            # runtime benchmark
 ```

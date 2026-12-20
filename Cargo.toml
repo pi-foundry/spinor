@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/spinor", "crates/spine", "crates/spine-stdlib", "crates/spine-cli"]
+members = [
+    "crates/spinor",
+    "crates/spine",
+    "crates/spine-stdlib",
+    "crates/spine-cli",
+    "examples/web/guestbook-sqlite/host",
+]
 
 [workspace.package]
 version = "0.1.0"

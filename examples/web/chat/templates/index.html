@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ title }}</title>
+  <link rel="stylesheet" href="/static/chat.css">
+</head>
+<body>
+  <h1>{{ title }}</h1>
+  <form id="join">
+    <input id="name" placeholder="your name" required maxlength="30">
+    <select id="room">
+      {% for room in rooms %}<option>{{ room }}</option>{% endfor %}
+    </select>
+    <button>Join</button>
+  </form>
+  <ul id="log"></ul>
+  <form id="say" hidden>
+    <input id="text" placeholder="say something" autocomplete="off">
+    <button>Send</button>
+  </form>
+  <script>
+    // The page builds every line with textContent, never innerHTML, so a
+    // message cannot inject markup.
+    const log = document.getElementById("log");
+    let socket;
+    function show(line) {
+      const li = document.createElement("li");
+      li.className = line.kind;
+      li.textContent = line.kind === "say" ? line.name + ": " + line.text : line.text;
+      log.appendChild(li);
+      li.scrollIntoView();
+    }
+    document.getElementById("join").onsubmit = (e) => {
+      e.preventDefault();
+      const name = document.getElementById("name").value;
+      const room = document.getElementById("room").value;
+      const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+      socket = new WebSocket(scheme + "//" + location.host + "/ws/" + encodeURIComponent(room) +
+                             "?name=" + encodeURIComponent(name));
+      socket.onmessage = (m) => show(JSON.parse(m.data));
+      socket.onclose = () => show({kind: "leave", text: "disconnected"});
+      document.getElementById("join").hidden = true;
+      document.getElementById("say").hidden = false;
+      document.getElementById("text").focus();
+    };
+    document.getElementById("say").onsubmit = (e) => {
+      e.preventDefault();
+      const input = document.getElementById("text");
+      if (socket && input.value) { socket.send(input.value); input.value = ""; }
+    };
+  </script>
+</body>
+</html>

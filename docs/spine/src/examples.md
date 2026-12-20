@@ -30,7 +30,21 @@ saved copy next to it.
 | `sync.spn` | `WaitGroup` and `Mutex`. |
 | `constants.spn` | Top-level constants, local ones, and the stdlib's (`EOF`, `M_PI`, `stdout`). |
 | `files.spn` | Files and folders: `fopen`, `fprintf`, `fscanf`, `fgets` and PHP's file functions. |
-| `net.spn` | A TCP echo server and an HTTP server, with their clients, in one program. |
+| `net.spn` | A TCP echo server and its client, and a read deadline. |
+
+## Web applications
+
+Each one serves on port 8080 when run as it is, and runs a scripted test
+of itself with `--check` (that is what the test suite runs). See
+[Web applications](web.md).
+
+| Program | Shows |
+| --- | --- |
+| `web/echo/echo.spn` | A JSON API: routes with parameters, query strings, forms, cookies, body limits and errors as JSON. |
+| `web/guestbook/guestbook.spn` | Server-rendered pages with templates (inheritance, includes), a form, a redirect and static files. |
+| `web/chat/chat.spn` | A chat with rooms over WebSockets: one hub spin, one spin per browser, broadcast and leaving. |
+| `web/jobs/jobs.spn` | Background jobs in spins, with their progress streamed to every open dashboard. |
+| `web/guestbook-sqlite/` | The guestbook on SQLite, through a custom Rust host: see [Extending Spine from Rust](extending.md). |
 
 ## Classics
 

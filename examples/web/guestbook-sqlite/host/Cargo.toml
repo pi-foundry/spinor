@@ -1,0 +1,27 @@
+[package]
+name = "spine-sqlite-host"
+description = "An example custom host: the spine command plus SQLite functions written in Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+# An example, not a crate to publish.
+publish = false
+
+[lib]
+name = "spine_sqlite_host"
+path = "src/lib.rs"
+
+[[bin]]
+name = "spine-sqlite"
+path = "src/main.rs"
+
+[dependencies]
+spine-lang = { path = "../../../../crates/spine" }
+spine-lang-stdlib = { path = "../../../../crates/spine-stdlib" }
+spine-lang-cli = { path = "../../../../crates/spine-cli" }
+spinor = { path = "../../../../crates/spinor" }
+# "bundled" compiles SQLite itself, so no system library is needed.
+rusqlite = { version = "0.44", features = ["bundled"] }

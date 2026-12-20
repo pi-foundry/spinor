@@ -1,0 +1,106 @@
+// A server-rendered guestbook: an HTML form, templates and static files.
+// The entries live in memory; examples/web/guestbook-sqlite keeps them in
+// a database through a custom host.
+//
+//   spine examples/web/guestbook/guestbook.spn            serve on :8080
+//   spine examples/web/guestbook/guestbook.spn --check    scripted test
+//
+// golden: args --check
+
+struct Entry {
+    string name;
+    string message;
+    string when;
+}
+
+struct Page {
+    string title;
+    list Entry entries;
+    string error;
+    string name;
+    string message;
+}
+
+// What the form sent, checked. Returns "" when it is fine.
+func problem(name string, message string) string {
+    if (name == "" || message == "") {
+        return "Please give your name and a message.";
+    }
+    if (strlen(name) > 40 || strlen(message) > 500) {
+        return "That is too long: 40 characters for a name, 500 for a message.";
+    }
+    return "";
+}
+
+func page(entries list Entry, error string, name string, message string) string {
+    // Newest first.
+    list Entry shown = entries;
+    reverse(shown);
+    return render("index.html", Page{title: "Guestbook", entries: shown, error: error,
+                                     name: name, message: message});
+}
+
+func serve(requests chan HttpRequest) {
+    list Entry entries = [Entry{name: "Spine", message: "Welcome! Sign below.", when: "2026-12-20 00:00"}];
+    for (HttpRequest r in requests) {
+        if (r.route == "/" ) {
+            respond(r, resp_html(200, page(entries, "", "", "")));
+        } else if (r.route == "/sign") {
+            string name = trim(get(r.form, "name", ""));
+            string message = trim(get(r.form, "message", ""));
+            string why = problem(name, message);
+            if (why != "") {
+                respond(r, resp_html(400, page(entries, why, name, message)));
+            } else {
+                entries = append(entries, Entry{name: name, message: message,
+                                               when: strftime("%Y-%m-%d %H:%M", localtime(time()))});
+                respond(r, resp_redirect("/"));   // after a POST, a GET (no resubmit on reload)
+            }
+        }
+    }
+    return;
+}
+
+func check(base string) {
+    HttpResponse r = http_post(base + "/sign", "application/x-www-form-urlencoded",
+                               "name=Ana&message=" + urlencode("<script>alert('hi')</script> & thanks"));
+    print("sign:", r.status, "to", r.headers["location"]);
+    r = http_get(base + "/");
+    print("page:", r.status, r.headers["content-type"]);
+    print("escaped:", strstr(r.body, "&lt;script&gt;alert(") != nil, "raw script:", strstr(r.body, "<script>alert") != nil);
+    print("entries on the page:", len(explode("<article", r.body)) - 1);
+    r = http_post(base + "/sign", "application/x-www-form-urlencoded", "name=&message=hi");
+    print("empty name:", r.status, strstr(r.body, "Please give your name") != nil);
+    r = http_get(base + "/static/style.css");
+    print("css:", r.status, r.headers["content-type"]);
+    // %2e%2e is "..": the file server refuses to leave its folder.
+    for (string path in ["/static/%2e%2e/guestbook.spn", "/static/nope.css"]) {
+        print("static", path, "->", http_get(base + path).status);
+    }
+    return;
+}
+
+func main() {
+    bool checking = argc() > 1 && argv()[1] == "--check";
+    string here = dirname(argv()[0]);
+    template_dir(here + "/templates");
+    string address = ":8080";
+    if (checking) {
+        address = "127.0.0.1:0";
+    }
+    HttpServer s = http_server(address);
+    http_route(s, "GET", "/");
+    http_route(s, "POST", "/sign");
+    http_static(s, "/static", here + "/static");
+    http_limits(s, 16384, 10000);
+    chan HttpRequest requests = http_start(s);
+    spin serve(requests);
+    if (!checking) {
+        print("guestbook on http://" + http_address(s) + "/");
+        chan bool forever = chan(0);
+        <-forever;
+    }
+    check("http://" + http_address(s));
+    http_stop(s, 1000);
+    return;
+}

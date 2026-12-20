@@ -35,8 +35,17 @@
     "sqrt", "pow", "exp", "log", "log10", "sin", "cos", "tan", "asin", "acos",
     "atan", "atan2", "floor", "ceil", "round", "fabs", "fmod", "hypot",
     "tcp_connect", "tcp_listen", "sock_read", "sock_readline", "sock_write",
-    "sock_close", "http_get", "http_post", "http_listen", "urlencode",
-    "urldecode"
+    "sock_timeout", "sock_close",
+    "http_server", "http_route", "http_static", "http_limits", "http_tls",
+    "http_start", "http_listen", "http_address", "http_stop", "respond",
+    "resp_text", "resp_html", "resp_json", "resp_bytes", "resp_redirect",
+    "set_cookie", "http_get", "http_post", "http_request", "urlencode",
+    "urldecode",
+    "ws_accept", "ws_connect", "ws_messages", "ws_send", "ws_send_bytes",
+    "ws_close", "ws_id",
+    "json_encode", "json_pretty", "json_decode", "json_valid",
+    "template_dir", "render", "render_string",
+    "time_ms", "iso_time", "log_info", "log_warn", "log_error"
   ],
   "operators": ["<-", "...", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "+", "-", "*", "/", "%", "<", ">", "=", "!", "&", "|", "^", "~", "?"]
 }

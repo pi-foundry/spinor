@@ -1,0 +1,8 @@
+sign: 303 to /
+page: 200 text/html; charset=utf-8
+escaped: true raw script: false
+entries on the page: 2
+empty name: 400 true
+css: 200 text/css
+static /static/%2e%2e/guestbook.spn -> 404
+static /static/nope.css -> 404

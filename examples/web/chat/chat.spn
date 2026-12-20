@@ -1,0 +1,164 @@
+// A multi-room chat over WebSockets.
+//
+//   spine examples/web/chat/chat.spn            serve on http://127.0.0.1:8080
+//   spine examples/web/chat/chat.spn --check    run a scripted test instead
+//
+// One spin, the hub, owns the rooms. Each browser gets a spin of its own
+// that turns its WebSocket messages into events for the hub, so the rooms
+// are never touched by two spins at once: the channel is the lock.
+// golden: args --check
+
+// What a connection tells the hub.
+struct Event {
+    string kind;          // "join", "say" or "leave"
+    string room;
+    string name;
+    string text;
+    int id;
+    WebSocket? ws;        // only on "join"
+}
+
+// What the hub sends to browsers, as JSON.
+struct Line {
+    string kind;
+    string room;
+    string name;
+    string text;
+}
+
+struct Page {
+    string title;
+    list string rooms;
+}
+
+func broadcast(members dict int WebSocket, line Line) list int {
+    string msg = json_encode(line);
+    list int gone;
+    for (int id in members) {
+        // false: the browser left, or fell 64 messages behind and was cut off.
+        if (!ws_send(members[id], msg)) {
+            gone = append(gone, id);
+        }
+    }
+    return gone;
+}
+
+func hub(events chan Event) {
+    dict string dict int WebSocket rooms;
+    for (Event e in events) {
+        dict int WebSocket empty;
+        dict int WebSocket members = get(rooms, e.room, empty);
+        Line line = Line{kind: e.kind, room: e.room, name: e.name, text: e.text};
+        if (e.kind == "join") {
+            members[e.id] = (WebSocket) e.ws;
+            line.text = e.name + " joined";
+        } else if (e.kind == "leave") {
+            delete(members, e.id);
+            line.text = e.name + " left";
+        }
+        for (int id in broadcast(members, line)) {
+            delete(members, id);
+        }
+        rooms[e.room] = members;
+    }
+    return;
+}
+
+// One spin per browser.
+func connection(ws WebSocket, room string, name string, events chan Event) {
+    int id = ws_id(ws);
+    events <- Event{kind: "join", room: room, name: name, id: id, ws: ws};
+    for (WsMessage m in ws_messages(ws)) {
+        if (!m.binary && strlen(trim(m.text)) > 0) {
+            events <- Event{kind: "say", room: room, name: name, text: substr(m.text, 0, 500), id: id};
+        }
+    }
+    events <- Event{kind: "leave", room: room, name: name, id: id};
+    return;
+}
+
+func serve(requests chan HttpRequest, events chan Event) {
+    for (HttpRequest r in requests) {
+        if (r.route == "/") {
+            Page page = Page{title: "Spine chat", rooms: ["lobby", "rust", "go"]};
+            respond(r, resp_html(200, render("index.html", page)));
+        } else if (r.route == "/ws/{room}") {
+            string name = trim(get(r.query, "name", ""));
+            if (name == "") {
+                respond(r, resp_text(400, "add ?name=you"));
+            } else {
+                spin connection(ws_accept(r), r.params["room"], name, events);
+            }
+        }
+    }
+    return;
+}
+
+// The scripted test: three clients, two rooms, one leaves.
+func next_line(msgs chan WsMessage) string {
+    WsMessage m = <-msgs;
+    Line l = json_decode(m.text);
+    return $"[{l.room}] {l.name}: {l.text}";
+}
+
+func check(base string) {
+    string ws = "ws://" + base;
+    WebSocket ana = ws_connect(ws + "/ws/rust?name=ana");
+    chan WsMessage at_ana = ws_messages(ana);
+    print("ana sees", next_line(at_ana));
+
+    WebSocket bo = ws_connect(ws + "/ws/rust?name=bo");
+    chan WsMessage at_bo = ws_messages(bo);
+    print("ana sees", next_line(at_ana));
+    print("bo sees ", next_line(at_bo));
+
+    WebSocket cy = ws_connect(ws + "/ws/go?name=cy");
+    chan WsMessage at_cy = ws_messages(cy);
+    print("cy sees ", next_line(at_cy));
+
+    ws_send(ana, "hi, rust room");
+    print("ana sees", next_line(at_ana));
+    print("bo sees ", next_line(at_bo));
+    ws_send(cy, "anyone in go?");
+    print("cy sees ", next_line(at_cy), "(and not ana's line)");
+
+    ws_close(bo);
+    print("ana sees", next_line(at_ana));
+
+    HttpResponse page = http_get("http://" + base + "/");
+    print("page:", page.status, strstr(page.body, "<title>Spine chat</title>") != nil);
+    HttpResponse css = http_get("http://" + base + "/static/chat.css");
+    print("css:", css.status, css.headers["content-type"]);
+    HttpResponse missing = http_get("http://" + base + "/ws/rust");
+    print("no name:", missing.status);
+    ws_close(ana);
+    ws_close(cy);
+    return;
+}
+
+func main() {
+    bool checking = argc() > 1 && argv()[1] == "--check";
+    string here = dirname(argv()[0]);   // this file's folder
+    template_dir(here + "/templates");
+    string address = "127.0.0.1:8080";
+    if (checking) {
+        address = "127.0.0.1:0";    // any free port
+    }
+    HttpServer s = http_server(address);
+    http_route(s, "GET", "/");
+    http_route(s, "WS", "/ws/{room}");
+    http_static(s, "/static", here + "/static");
+    chan HttpRequest requests = http_start(s);
+    chan Event events = chan(16);
+    spin hub(events);
+    spin serve(requests, events);
+    if (checking) {
+        check(http_address(s));
+        http_stop(s, 1000);
+        exit(0);                    // ends every spin, the hub's too
+    }
+    print("chat on http://" + http_address(s) + "/");
+    chan bool forever = chan(0);
+    <-forever;                      // serve until Ctrl-C
+    return;
+}

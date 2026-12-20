@@ -6,6 +6,11 @@
 //! A program that reads input gets `examples/NAME.in` as its standard
 //! input; any other program gets an empty one. The tests run in UTC, so
 //! `localtime` gives the same fields on every machine.
+//! A program with a line `// golden: args WORDS` gets its own path as
+//! `argv()[0]` and those words after it: the web examples use `--check` to run
+//! a scripted test instead of serving forever. `exit(0)` counts as success.
+//! A program with a line `// golden: skip` is not run here (one that
+//! needs a custom host, say); its own test runs it.
 //!
 //! After an intended change of output, regenerate the files with
 //! `SPINE_BLESS=1 cargo test -p spine-lang-cli --test golden`, then read the
@@ -23,7 +28,7 @@ fn examples_dir() -> PathBuf {
 
 /// Run one program on one worker, with the standard library as the
 /// `spine` command loads it; return its output and its error, if any.
-fn run(src: &str, input: &str) -> (String, Option<String>) {
+fn run(src: &str, input: &str, args: Vec<String>) -> (String, Option<String>) {
     let lib = spine_stdlib::library();
     let program = match spine::compile_with(src, &lib) {
         Ok(program) => program,
@@ -37,9 +42,13 @@ fn run(src: &str, input: &str) -> (String, Option<String>) {
     let options = Options {
         workers: 1,
         input: Some(Arc::new(spine::input::Input::from_text(input))),
+        args,
         ..Options::default()
     };
-    let result = spine::interp::run_with(&program, &lib, out, &options);
+    let result = match spine::interp::run_with(&program, &lib, out, &options) {
+        Err(spine::RunError::Exit { code: 0 }) => Ok(()),
+        other => other,
+    };
     let text = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
     (text, result.err().map(|e| e.to_string()))
 }
@@ -75,8 +84,19 @@ fn every_example_matches_its_saved_output() {
     let mut failures = Vec::new();
     for path in &paths {
         let src = fs::read_to_string(path).unwrap();
+        if src.lines().any(|l| l.trim().starts_with("// golden: skip")) {
+            continue;
+        }
         let input = fs::read_to_string(path.with_extension("in")).unwrap_or_default();
-        let (out, err) = run(&src, &input);
+        let mut args = Options::default().args;
+        if let Some(line) = src
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("// golden: args "))
+        {
+            args = vec![path.display().to_string()];
+            args.extend(line.split_whitespace().map(str::to_string));
+        }
+        let (out, err) = run(&src, &input, args);
         let out_path = path.with_extension("out");
         let err_path = path.with_extension("err");
         if bless {

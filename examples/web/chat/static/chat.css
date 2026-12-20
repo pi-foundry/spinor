@@ -1,0 +1,7 @@
+body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { color: #14a3b8; }
+#log { list-style: none; padding: 0; min-height: 12rem; border: 1px solid #ddd; border-radius: 6px; }
+#log li { padding: .25rem .5rem; }
+#log li.join, #log li.leave { color: #888; font-style: italic; }
+form { display: flex; gap: .5rem; margin: 1rem 0; }
+input { flex: 1; }

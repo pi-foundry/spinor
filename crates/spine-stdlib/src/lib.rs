@@ -12,8 +12,12 @@
 //! A failing function throws the built-in `Error{area, msg}`, with the
 //! area naming the part of the library (`"math"`, `"file"`, ...).
 
+pub mod bridge;
 mod collections;
 mod files;
+mod http;
+mod json;
+mod log;
 mod math;
 mod net;
 mod scan;
@@ -21,6 +25,9 @@ mod stdio;
 mod strings;
 mod sync;
 mod system;
+mod template;
+mod tls;
+mod ws;
 
 use spine::native::Library;
 
@@ -35,5 +42,10 @@ pub fn library() -> Library {
     system::add(&mut lib);
     sync::add(&mut lib);
     net::add(&mut lib);
+    http::add(&mut lib);
+    ws::add(&mut lib);
+    json::add(&mut lib);
+    template::add(&mut lib);
+    log::add(&mut lib);
     lib
 }

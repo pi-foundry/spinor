@@ -1,0 +1,134 @@
+// A background-job dashboard: POST /jobs starts a job in its own spin, and
+// every browser on the page watches all jobs move, over a WebSocket.
+//
+//   spine examples/web/jobs/jobs.spn            serve on :8080
+//   spine examples/web/jobs/jobs.spn --check    scripted test
+//
+// golden: args --check
+
+struct Progress {
+    int job;
+    int done;
+    int steps;
+    string state;     // "running" or "finished"
+}
+
+struct Started {
+    int job;
+}
+
+// What the hub hears: a new watcher, or a job's progress.
+struct Note {
+    WebSocket? watcher;
+    Progress progress;
+}
+
+struct Page {
+    string title;
+}
+
+// A job: some steps of pretend work, reporting after each one.
+func job(id int, steps int, notes chan Note) {
+    for (int i = 1; i <= steps; i = i + 1) {
+        sleep(20);
+        string state = "running";
+        if (i == steps) {
+            state = "finished";
+        }
+        notes <- Note{progress: Progress{job: id, done: i, steps: steps, state: state}};
+    }
+    return;
+}
+
+// The hub owns the list of watchers and forwards every update to them.
+func hub(notes chan Note) {
+    dict int WebSocket watchers;
+    for (Note n in notes) {
+        if (n.watcher != nil) {
+            WebSocket w = (WebSocket) n.watcher;
+            watchers[ws_id(w)] = w;
+        } else {
+            string msg = json_encode(n.progress);
+            list int gone;
+            for (int id in watchers) {
+                if (!ws_send(watchers[id], msg)) {
+                    gone = append(gone, id);   // closed, or too slow
+                }
+            }
+            for (int id in gone) {
+                delete(watchers, id);
+            }
+        }
+    }
+    return;
+}
+
+func serve(requests chan HttpRequest, notes chan Note) {
+    int next = 1;
+    for (HttpRequest r in requests) {
+        if (r.route == "/") {
+            respond(r, resp_html(200, render("dashboard.html", Page{title: "Jobs"})));
+        } else if (r.route == "/jobs") {
+            int steps = atoi(get(r.query, "steps", "5"));
+            if (steps < 1 || steps > 100) {
+                respond(r, resp_text(400, "steps must be 1 to 100"));
+            } else {
+                spin job(next, steps, notes);
+                respond(r, resp_json(202, Started{job: next}));
+                next = next + 1;
+            }
+        } else if (r.route == "/progress") {
+            WebSocket w = ws_accept(r);
+            notes <- Note{watcher: w};
+        }
+    }
+    return;
+}
+
+func check(base string) {
+    WebSocket w = ws_connect("ws://" + base + "/progress");
+    chan WsMessage updates = ws_messages(w);
+    // The server hands the watcher to the hub before it reads the next
+    // request, so the hub knows it before any job starts.
+    print(http_post("http://" + base + "/jobs?steps=3", "text/plain", "").body);
+    print(http_post("http://" + base + "/jobs?steps=5", "text/plain", "").body);
+    print(http_post("http://" + base + "/jobs?steps=500", "text/plain", "").status);
+    // The two jobs run at once, so their updates interleave; count them.
+    dict int int seen;
+    int finished = 0;
+    while (finished < 2) {
+        Progress p = json_decode((<-updates).text);
+        seen[p.job] = get(seen, p.job, 0) + 1;
+        if (p.state == "finished") {
+            finished = finished + 1;
+            print($"job {p.job} finished after {seen[p.job]} updates ({p.done}/{p.steps})");
+        }
+    }
+    ws_close(w);
+    return;
+}
+
+func main() {
+    bool checking = argc() > 1 && argv()[1] == "--check";
+    template_dir(dirname(argv()[0]) + "/templates");
+    string address = ":8080";
+    if (checking) {
+        address = "127.0.0.1:0";
+    }
+    HttpServer s = http_server(address);
+    http_route(s, "GET", "/");
+    http_route(s, "POST", "/jobs");
+    http_route(s, "WS", "/progress");
+    chan Note notes = chan(64);
+    spin hub(notes);
+    spin serve(http_start(s), notes);
+    if (!checking) {
+        print("jobs on http://" + http_address(s) + "/");
+        chan bool forever = chan(0);
+        <-forever;
+    }
+    check(http_address(s));
+    http_stop(s, 1000);
+    exit(0);
+    return;
+}

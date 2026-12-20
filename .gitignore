@@ -7,3 +7,6 @@ ENGINEERING.md
 
 # Python bytecode
 __pycache__/
+
+# Databases made by the examples
+*.db
