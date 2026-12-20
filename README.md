@@ -234,6 +234,17 @@ read:
 - [`spinor-integration-guide`](.agents/skills/spinor-integration-guide/SKILL.md):
   how spinor works inside, and how to embed it in your own language.
 
+## About the names
+
+The names for Spinor and Spine are an obvious play on "spin" and a little
+tribute to [Fishbone](https://fishbone.net/), a band I like a lot since my
+dad brought a cassette copy of
+"[Give a Monkey a Brain and He'll Swear He's the Center of the Universe](https://en.wikipedia.org/wiki/Give_a_Monkey_a_Brain_and_He%27ll_Swear_He%27s_the_Center_of_the_Universe)"
+from an LA trip, and to [Eric Weinstein](https://www.eric-weinstein.com/)'s
+[Geometric Unity](https://geometricunity.org/), a theory that I occasionally
+attempt to grasp with the help of chatbots. So, let's "Swim" into
+concurrency programming!
+
 ## License
 
 MIT License - Copyright (c) 2026 Antonio Ognio
