@@ -21,6 +21,7 @@ pub enum Value {
     Str(Arc<str>),
     Chan(spinor::Chan<Value>),
     Struct(Arc<StructInfo>, Vec<Value>),
+    Tuple(Vec<Value>),
 }
 
 impl Value {
@@ -33,6 +34,7 @@ impl Value {
             Value::Str(_) => "string".into(),
             Value::Chan(_) => "chan".into(),
             Value::Struct(info, _) => info.name.clone(),
+            Value::Tuple(_) => "tuple".into(),
         }
     }
 
@@ -48,10 +50,14 @@ impl Value {
             (Value::Struct(a, x), Value::Struct(b, y)) => {
                 a == b && x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.equals(q))
             }
+            (Value::Tuple(x), Value::Tuple(y)) => {
+                x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.equals(q))
+            }
             _ => false,
         }
     }
 
+    /// A struct field by name, or a tuple part by number (`"0"`, `"1"`).
     pub fn field(&self, name: &str) -> Option<&Value> {
         match self {
             Value::Struct(info, values) => info
@@ -59,6 +65,7 @@ impl Value {
                 .iter()
                 .position(|f| f == name)
                 .map(|i| &values[i]),
+            Value::Tuple(values) => name.parse::<usize>().ok().and_then(|i| values.get(i)),
             _ => None,
         }
     }
@@ -70,6 +77,7 @@ impl Value {
                 .iter()
                 .position(|f| f == name)
                 .map(|i| &mut values[i]),
+            Value::Tuple(values) => name.parse::<usize>().ok().and_then(|i| values.get_mut(i)),
             _ => None,
         }
     }
@@ -94,6 +102,16 @@ impl fmt::Display for Value {
                     write!(f, "{name}: {value:?}")?;
                 }
                 f.write_str("}")
+            }
+            Value::Tuple(values) => {
+                f.write_str("(")?;
+                for (i, value) in values.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{value:?}")?;
+                }
+                f.write_str(")")
             }
         }
     }

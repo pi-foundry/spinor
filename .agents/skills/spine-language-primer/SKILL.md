@@ -15,7 +15,7 @@ Go-style functions and Go-style concurrency. A program is one `.spn` file.
 goroutine). Spins talk over channels.
 
 It is deliberately small. If a feature is not on this page, Spine does not
-have it. Do not invent arrays, maps, `switch`, `++`, `select`, pointers,
+have it. Do not invent arrays, lists, maps, `switch`, `++`, `select`, pointers,
 imports, generics, methods or closures.
 
 ## Run a program
@@ -75,7 +75,7 @@ parameters, fields) must start with a lowercase letter or `_`.
 
 **Types.** `int` (64-bit signed), `float` (64-bit), `char` (one Unicode
 character), `bool`, `string`, `chan T` (any `T`, including structs and
-`chan chan int`), and structs.
+`chan chan int`), structs, and tuples such as `(int, string)`.
 
 **Numbers, as in C.** An `int` turns into a `float`, and a `char` into an
 `int`, wherever C would convert them on its own: `float f = 3;`,
@@ -108,6 +108,15 @@ function has a result type, a bare `return;` when it has none). An
 `if` with an `else` counts when both sides return. A `while (true)` or
 `for (;;)` loop counts as an ending, unless a `break` leaves it. A function may be called before its definition.
 Recursion is fine.
+
+**Tuples.** Two or more values together: `(int, string) t = (1, "a");`.
+Read or set a part with `t.0`, `t.1` (also nested: `n.0.1`). A function
+can return a tuple, and one declaration can take it apart:
+
+```c
+func divmod(a int, b int) (int, int) { return (a / b, a % b); }
+int q, int r = divmod(17, 5);      // every variable needs its type
+```
 
 **Variables.** C-style declarations, always inside a function:
 

@@ -29,6 +29,9 @@ impl fmt::Display for CheckError {
 
 /// "an int", "a bool", "an Apple": a type with its article, for messages.
 fn a(ty: &Type) -> String {
+    if let Type::Tuple(_) = ty {
+        return format!("a tuple {ty}");
+    }
     let name = ty.to_string();
     let vowel = name
         .chars()
@@ -157,6 +160,11 @@ impl Checker {
     fn known_type(&mut self, ty: &Type, pos: Pos) {
         match ty {
             Type::Chan(elem) => self.known_type(elem, pos),
+            Type::Tuple(items) => {
+                for t in items {
+                    self.known_type(t, pos);
+                }
+            }
             Type::Struct(name) if !self.structs.contains_key(name) => {
                 self.err(pos, format!("unknown type `{name}`"))
             }
@@ -171,10 +179,18 @@ impl Checker {
         let Some(fields) = self.structs.get(name) else {
             return false;
         };
-        fields.iter().any(|(_, ty)| match ty {
+        fields
+            .iter()
+            .any(|(_, ty)| self.type_contains(ty, target, seen))
+    }
+
+    /// Whether a value of type `ty` holds the struct `target` inside it.
+    fn type_contains(&self, ty: &Type, target: &str, seen: &mut HashSet<String>) -> bool {
+        match ty {
             Type::Struct(inner) => inner == target || self.contains_itself(target, inner, seen),
+            Type::Tuple(items) => items.iter().any(|t| self.type_contains(t, target, seen)),
             _ => false,
-        })
+        }
     }
 
     /// Whether a variable of this type can start with a zero value. A
@@ -183,6 +199,7 @@ impl Checker {
         match ty {
             Type::Int | Type::Float | Type::Char | Type::Bool | Type::Str => true,
             Type::Chan(_) => false,
+            Type::Tuple(items) => items.iter().all(|t| self.has_zero(t)),
             // An unknown struct is reported elsewhere; don't add a second error.
             Type::Struct(name) => self
                 .structs
@@ -259,6 +276,16 @@ impl Checker {
                     None => {}
                 }
                 self.define(name, ty.clone(), *pos);
+            }
+            Stmt::DeclTuple { vars, value, pos } => {
+                for (ty, _) in vars.iter() {
+                    self.known_type(ty, *pos);
+                }
+                let want = Type::Tuple(vars.iter().map(|(t, _)| t.clone()).collect());
+                self.expect(value, &want);
+                for (ty, name) in vars.iter() {
+                    self.define(name, ty.clone(), *pos);
+                }
             }
             Stmt::Assign { target, value, .. } => {
                 if let Some(ty) = self.place(target) {
@@ -352,6 +379,17 @@ impl Checker {
     }
 
     fn field_type(&mut self, ty: &Type, field: &str, pos: Pos) -> Option<Type> {
+        if let Type::Tuple(items) = ty {
+            let part = field.parse::<usize>().ok().and_then(|i| items.get(i));
+            if part.is_none() {
+                let last = items.len() - 1;
+                self.err(
+                    pos,
+                    format!("{ty} has parts `.0` to `.{last}`, not `.{field}`"),
+                );
+            }
+            return part.cloned();
+        }
         let Type::Struct(name) = ty else {
             self.err(pos, format!("{} has no fields (`.{field}`)", a(ty)));
             return None;
@@ -465,6 +503,23 @@ impl Checker {
                     UnaryOp::BitNot => self.int_operand(expr, "~", pos)?,
                 }
             }
+            Expr::Tuple { items, .. } => match hint {
+                // With a known tuple type each part is checked against
+                // its own type, so `(1, 2)` can fill an `(int, float)`.
+                Some(Type::Tuple(want)) if want.len() == items.len() => {
+                    for (item, t) in items.iter_mut().zip(want) {
+                        self.expect(item, t);
+                    }
+                    Type::Tuple(want.clone())
+                }
+                _ => {
+                    let mut types = Vec::new();
+                    for item in items.iter_mut() {
+                        types.push(self.value(item, None)?);
+                    }
+                    Type::Tuple(types)
+                }
+            },
             Expr::Cast { to, expr, pos } => {
                 let from = self.value(expr, None)?;
                 if !cast_allowed(&from, to) {
@@ -1058,6 +1113,40 @@ mod tests {
                 "`+` needs numbers, found a string",
                 "`<` needs numbers, found a bool"
             ]
+        );
+    }
+
+    #[test]
+    fn tuples_and_multiple_returns() {
+        let good = r#"
+            struct Box { (int, string) tag; }
+            func divmod(a int, b int) (int, int) { return (a / b, a % b); }
+            func main() {
+                int q, int r = divmod(7, 2);
+                (int, float) t = (1, 2);
+                t.0 = q + r;
+                Box b;
+                b.tag.1 = "x";
+                ((int, int), bool) n = ((1, 2), true);
+                print(t.1, n.0.1, b.tag == (0, "x"));
+                return;
+            }"#;
+        assert_eq!(errors(good), Vec::<String>::new());
+        assert_eq!(
+            errors("func main() { (int, int) t = (1, 2); print(t.2); return; }"),
+            vec!["(int, int) has parts `.0` to `.1`, not `.2`"]
+        );
+        assert_eq!(
+            errors("func main() { int a, int b = (1, 2, 3); return; }"),
+            vec!["expected a tuple (int, int), found a tuple (int, int, int)"]
+        );
+        assert_eq!(
+            errors("func main() { int a, string b = (1, 2); return; }"),
+            vec!["expected a string, found an int"]
+        );
+        assert_eq!(
+            errors("struct S { (int, S) loop; } func main() { return; }"),
+            vec!["struct `S` contains itself; structs are values, so it would be infinite"]
         );
     }
 }

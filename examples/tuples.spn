@@ -1,0 +1,49 @@
+// Tuples: several values travel together, and a function can return more
+// than one. Read a part with `.0`, `.1`, or take them all apart at once.
+
+func divmod(a int, b int) (int, int) {
+    return (a / b, a % b);
+}
+
+// Smallest and largest of three, in one pass.
+func span(a float, b float, c float) (float, float) {
+    float lo = a;
+    float hi = a;
+    for (int i = 0; i < 2; i = i + 1) {
+        float x = b;
+        if (i == 1) {
+            x = c;
+        }
+        if (x < lo) {
+            lo = x;
+        }
+        if (x > hi) {
+            hi = x;
+        }
+    }
+    return (lo, hi);
+}
+
+func worker(id int, out chan (int, string)) {
+    out <- (id, "done");
+    return;
+}
+
+func main() {
+    int q, int r = divmod(17, 5);
+    print("17 / 5 =", q, "remainder", r);
+
+    (float, float) s = span(2.5, -1, 7);
+    print("span", s, "width", s.1 - s.0);
+
+    (string, (int, int)) labelled = ("origin", (0, 0));
+    labelled.1.0 = 3;
+    print(labelled);
+
+    // Tuples travel over channels like any other value.
+    chan (int, string) out = chan(0);
+    spin worker(1, out);
+    int id, string status = <-out;
+    print("worker", id, status);
+    return;
+}

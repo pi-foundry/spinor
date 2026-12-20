@@ -88,8 +88,9 @@ func main() {
 
 The rules in short:
 
-- **Types:** `int`, `float`, `char`, `bool`, `string`, `chan T`, and
-  structs. Numbers convert as in C, and casts like `(int) x` do the rest.
+- **Types:** `int`, `float`, `char`, `bool`, `string`, `chan T`, structs
+  and tuples. Numbers convert as in C, and casts like `(int) x` do the
+  rest. A function can return a tuple: `int q, int r = divmod(a, b);`.
 - **Values everywhere:** assigning, passing, `spin` arguments and channel
   sends all make copies. Only channels are shared. So spins on different
   threads never share data they could both change.

@@ -181,6 +181,7 @@ impl Interp {
             // The checker rejects channels without a value; this is only
             // reached by `<-` on a closed `chan chan T`.
             Type::Chan(_) => Value::Chan(spinor::Chan::new(0)),
+            Type::Tuple(items) => Value::Tuple(items.iter().map(|t| self.zero(t)).collect()),
             Type::Struct(name) => {
                 let (info, types) = &self.0.structs[name];
                 Value::Struct(
@@ -331,6 +332,16 @@ impl Interp {
                 };
                 if let Some(scope) = scopes.last_mut() {
                     scope.insert(name.clone(), value);
+                }
+            }
+            Stmt::DeclTuple { vars, value, pos } => {
+                let Value::Tuple(values) = self.expr(value, scopes)? else {
+                    return err(*pos, "expected a tuple");
+                };
+                if let Some(scope) = scopes.last_mut() {
+                    for ((_, name), value) in vars.iter().zip(values) {
+                        scope.insert(name.clone(), value);
+                    }
                 }
             }
             Stmt::Assign { target, value, .. } => {
@@ -487,6 +498,7 @@ impl Interp {
         match expr {
             Expr::Int(n, _) => Ok(Value::Int(*n)),
             Expr::Float(x, _) => Ok(Value::Float(*x)),
+            Expr::Tuple { items, .. } => Ok(Value::Tuple(self.args(items, scopes)?)),
             Expr::Char(c, _) => Ok(Value::Char(*c)),
             Expr::Cast { to, expr, pos } => cast(self.expr(expr, scopes)?, to, *pos),
             Expr::Str(s, _) => Ok(Value::Str(s.clone())),

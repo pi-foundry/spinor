@@ -7,6 +7,7 @@
 //! struct   = "struct" Name "{" (type name ";")* "}"
 //! function = "func" name "(" (name type ("," name type)*)? ")" type? block
 //! type     = "int" | "float" | "char" | "bool" | "string" | "chan" type | Name
+//!          | "(" type ("," type)+ ")"
 //! block    = "{" stmt* "}"
 //! stmt     = simple ";"
 //!          | "if" "(" expr ")" block ("else" (block | if))?
@@ -14,8 +15,9 @@
 //!          | "for" "(" simple? ";" expr? ";" simple? ")" block
 //!          | "break" ";" | "continue" ";"
 //!          | "spin" call ";" | "yield" ";" | block
-//! simple   = type name ("=" expr)? | place "=" expr | expr "<-" expr | expr
-//! place    = name ("." name)*
+//! simple   = type name ("=" expr)? | type name ("," type name)+ "=" expr
+//!          | place "=" expr | expr "<-" expr | expr
+//! place    = name ("." field)*;  field = name | INT
 //! expr     = or;  or = and ("||" and)*;  and = bor ("&&" bor)*
 //! bor      = bxor ("|" bxor)*;  bxor = band ("^" band)*;  band = eq ("&" eq)*
 //! eq       = cmp (("==" | "!=") cmp)*;  cmp = shift (("<" | "<=" | ">" | ">=") shift)*
@@ -23,9 +25,10 @@
 //! sum      = term (("+" | "-") term)*;  term = unary (("*" | "/" | "%") unary)*
 //! unary    = ("!" | "-" | "~" | "<-") unary | "(" scalar ")" unary | postfix
 //! scalar   = "int" | "float" | "char" | "bool" | "string"
-//! postfix  = primary ("." name)*
+//! postfix  = primary ("." field)*
 //! primary  = INT | FLOAT | CHAR | STRING | "true" | "false" | name | call | "chan" "(" expr ")"
 //!          | Name "{" (name ":" expr ("," name ":" expr)* ","?)? "}" | "(" expr ")"
+//!          | "(" expr ("," expr)+ ")"
 //! ```
 //!
 //! `Name` starts with a capital letter (struct names); `name` starts with
@@ -152,15 +155,55 @@ impl Parser {
         }
     }
 
-    /// Whether a type starts here (used to spot declarations).
+    /// A field after `.`: a name, or a tuple part's number (`t.0`).
+    fn field_name(&mut self) -> PResult<String> {
+        if let Tok::Int(n) = self.peek().clone() {
+            self.advance();
+            return Ok(n.to_string());
+        }
+        self.name("for the field")
+    }
+
+    /// Whether a declaration starts here: a type followed by a name.
     fn at_type(&self) -> bool {
         match self.peek() {
+            // A type keyword can only start a declaration, so a missing
+            // name gets a clear error.
             Tok::IntType | Tok::FloatType | Tok::CharType | Tok::BoolType | Tok::StringType => true,
-            // `chan int c` is a type; `chan(0)` is the constructor.
-            Tok::Chan => self.peek_at(1) != &Tok::LParen,
-            // `Point p` is a declaration; `Point{...}` is a struct literal.
-            Tok::Ident(name) => is_capitalized(name) && matches!(self.peek_at(1), Tok::Ident(_)),
-            _ => false,
+            // `chan int c` and `chan (int, int) c` are types; `chan(0)` is
+            // the constructor.
+            Tok::Chan => {
+                self.peek_at(1) != &Tok::LParen
+                    || self
+                        .skip_type(0)
+                        .is_some_and(|k| matches!(self.peek_at(k), Tok::Ident(_)))
+            }
+            // `Point p` and `(int, string) t` are declarations; `Point{...}`
+            // and `(a, b)` are values.
+            _ => self
+                .skip_type(0)
+                .is_some_and(|k| matches!(self.peek_at(k), Tok::Ident(_))),
+        }
+    }
+
+    /// If a type starts `k` tokens ahead, how many tokens ahead it ends.
+    fn skip_type(&self, k: usize) -> Option<usize> {
+        match self.peek_at(k) {
+            Tok::IntType | Tok::FloatType | Tok::CharType | Tok::BoolType | Tok::StringType => {
+                Some(k + 1)
+            }
+            Tok::Chan => self.skip_type(k + 1),
+            Tok::Ident(name) if is_capitalized(name) => Some(k + 1),
+            Tok::LParen => {
+                let mut k = self.skip_type(k + 1)?;
+                let mut parts = 1;
+                while self.peek_at(k) == &Tok::Comma {
+                    k = self.skip_type(k + 1)?;
+                    parts += 1;
+                }
+                (parts >= 2 && self.peek_at(k) == &Tok::RParen).then_some(k + 1)
+            }
+            _ => None,
         }
     }
 
@@ -177,6 +220,21 @@ impl Parser {
                 return Ok(Type::Chan(Box::new(self.ty()?)));
             }
             Tok::Ident(name) if is_capitalized(&name) => Type::Struct(name),
+            Tok::LParen => {
+                self.advance();
+                let mut items = vec![self.ty()?];
+                while self.eat(&Tok::Comma) {
+                    items.push(self.ty()?);
+                }
+                self.expect(Tok::RParen, "to close the tuple type")?;
+                if items.len() < 2 {
+                    return Err(ParseError {
+                        msg: "a tuple type has two or more parts, as in `(int, string)`".into(),
+                        pos,
+                    });
+                }
+                return Ok(Type::Tuple(items));
+            }
             Tok::Ident(name) => {
                 return Err(ParseError {
                     msg: format!(
@@ -187,7 +245,7 @@ impl Parser {
             }
             _ => {
                 return Err(self.error(
-                    "expected a type (int, float, char, bool, string, chan T or a struct name)"
+                    "expected a type (int, float, char, bool, string, chan T, a tuple or a struct name)"
                         .into(),
                 ));
             }
@@ -320,7 +378,7 @@ impl Parser {
             _ => {
                 let stmt = self.simple_stmt()?;
                 let context = match stmt {
-                    Stmt::Decl { .. } => "after the declaration",
+                    Stmt::Decl { .. } | Stmt::DeclTuple { .. } => "after the declaration",
                     Stmt::Assign { .. } => "after the assignment",
                     Stmt::Send { .. } => "after the send",
                     _ => "after the expression",
@@ -338,6 +396,24 @@ impl Parser {
         if self.at_type() {
             let ty = self.ty()?;
             let name = self.name("for the variable")?;
+            if self.peek() == &Tok::Comma {
+                let mut vars = vec![(ty, name)];
+                while self.eat(&Tok::Comma) {
+                    if !self.at_type() {
+                        return Err(self.error(
+                            "expected another typed variable, as in `int q, int r = f();`".into(),
+                        ));
+                    }
+                    let ty = self.ty()?;
+                    vars.push((ty, self.name("for the variable")?));
+                }
+                self.expect(
+                    Tok::Assign,
+                    "after the variables: they take their values from a tuple",
+                )?;
+                let value = self.expr()?;
+                return Ok(Stmt::DeclTuple { vars, value, pos });
+            }
             let value = if self.eat(&Tok::Assign) {
                 Some(self.expr()?)
             } else {
@@ -414,7 +490,7 @@ impl Parser {
         loop {
             match (self.peek_at(k), self.peek_at(k + 1)) {
                 (Tok::Assign, _) => return true,
-                (Tok::Dot, Tok::Ident(_)) => k += 2,
+                (Tok::Dot, Tok::Ident(_) | Tok::Int(_)) => k += 2,
                 _ => return false,
             }
         }
@@ -425,7 +501,7 @@ impl Parser {
         let name = self.name("to assign to")?;
         let mut fields = Vec::new();
         while self.eat(&Tok::Dot) {
-            fields.push(self.name("for the field")?);
+            fields.push(self.field_name()?);
         }
         Ok(Place { name, fields, pos })
     }
@@ -565,7 +641,7 @@ impl Parser {
         while self.peek() == &Tok::Dot {
             let pos = self.pos();
             self.advance();
-            let field = self.name("for the field")?;
+            let field = self.field_name()?;
             expr = Expr::Field {
                 expr: Box::new(expr),
                 field,
@@ -606,8 +682,16 @@ impl Parser {
             Tok::LParen => {
                 self.advance();
                 let inner = self.expr()?;
-                self.expect(Tok::RParen, "to close the parenthesis")?;
-                return Ok(inner);
+                if self.peek() != &Tok::Comma {
+                    self.expect(Tok::RParen, "to close the parenthesis")?;
+                    return Ok(inner);
+                }
+                let mut items = vec![inner];
+                while self.eat(&Tok::Comma) {
+                    items.push(self.expr()?);
+                }
+                self.expect(Tok::RParen, "to close the tuple")?;
+                return Ok(Expr::Tuple { items, pos });
             }
             _ => return Err(self.error("expected an expression".into())),
         };

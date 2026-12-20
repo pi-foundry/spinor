@@ -21,6 +21,8 @@ pub enum Type {
     Str,
     Chan(Box<Type>),
     Struct(String),
+    /// `(int, string)`: two or more values together.
+    Tuple(Vec<Type>),
 }
 
 impl fmt::Display for Type {
@@ -33,6 +35,16 @@ impl fmt::Display for Type {
             Type::Str => f.write_str("string"),
             Type::Chan(elem) => write!(f, "chan {elem}"),
             Type::Struct(name) => f.write_str(name),
+            Type::Tuple(items) => {
+                f.write_str("(")?;
+                for (i, t) in items.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{t}")?;
+                }
+                f.write_str(")")
+            }
         }
     }
 }
@@ -62,7 +74,7 @@ pub struct Function {
     pub pos: Pos,
 }
 
-/// Something that can be assigned to: `x`, `p.x`, `line.start.x`.
+/// Something that can be assigned to: `x`, `p.x`, `line.start.x`, `t.0`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
     pub name: String,
@@ -77,6 +89,12 @@ pub enum Stmt {
         ty: Type,
         name: String,
         value: Option<Expr>,
+        pos: Pos,
+    },
+    /// `int q, int r = divmod(a, b);`: one variable per part of a tuple.
+    DeclTuple {
+        vars: Vec<(Type, String)>,
+        value: Expr,
         pos: Pos,
     },
     Assign {
@@ -234,6 +252,11 @@ pub enum Expr {
         right: Box<Expr>,
         pos: Pos,
     },
+    /// `(1, "one")`
+    Tuple {
+        items: Vec<Expr>,
+        pos: Pos,
+    },
     /// `(float) n`. The checker also adds casts where C converts on its
     /// own: an int used as a float, a char used as an int.
     Cast {
@@ -252,7 +275,8 @@ impl Expr {
             | Expr::Unary { pos, .. }
             | Expr::Recv { pos, .. }
             | Expr::Binary { pos, .. }
-            | Expr::Cast { pos, .. } => *pos,
+            | Expr::Cast { pos, .. }
+            | Expr::Tuple { pos, .. } => *pos,
             Expr::Call(call) => call.pos,
             Expr::Int(_, pos)
             | Expr::Float(_, pos)

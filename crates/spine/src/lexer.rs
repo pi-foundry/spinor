@@ -177,7 +177,15 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
             out.push(Token { tok: Tok::Eof, pos });
             return Ok(out);
         };
-        let tok = if c.is_ascii_digit() {
+        let after_dot = out.last().is_some_and(|t: &Token| t.tok == Tok::Dot);
+        let tok = if c.is_ascii_digit() && after_dot {
+            // `t.0.1` reads tuple parts, not the number 0.1.
+            let digits = lexer.digits(|c| c.is_ascii_digit());
+            digits.parse().map(Tok::Int).map_err(|_| LexError {
+                msg: format!("number too large: {digits}"),
+                pos,
+            })?
+        } else if c.is_ascii_digit() {
             lexer.number(pos)?
         } else if c.is_alphabetic() || c == '_' {
             lexer.word()
@@ -430,6 +438,7 @@ impl Lexer {
                         Some('0') => text.push('\0'),
                         Some('\\') => text.push('\\'),
                         Some('"') => text.push('"'),
+                        Some('\'') => text.push('\''),
                         other => {
                             let shown = other.map(String::from).unwrap_or_default();
                             return Err(LexError {
