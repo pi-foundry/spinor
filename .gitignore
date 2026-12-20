@@ -4,3 +4,6 @@ ENGINEERING.md
 
 # mdBook output
 /docs/*/book/
+
+# Python bytecode
+__pycache__/
