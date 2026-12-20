@@ -11,6 +11,7 @@
     "concurrency": ["spin", "yield"]
   },
   "constants": ["true", "false", "nil"],
+  "stdlib_constants": ["EOF", "RAND_MAX", "CLOCKS_PER_SEC", "M_PI", "M_E", "stdin", "stdout", "stderr"],
   "types": ["int", "float", "char", "bool", "string", "chan", "list", "dict", "set"],
   "builtins": ["print", "sleep", "chan", "close", "len", "recv", "append", "has", "delete"],
   "stdlib": [

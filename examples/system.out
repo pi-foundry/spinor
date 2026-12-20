@@ -2,7 +2,7 @@
 255 31 511 -5
 caught: "12abc" is not a number in base 10
 17 / 5 = 3 remainder 2 | abs: 8
-dice: [5, 1, 2, 3, 3, 6, 3, 2, 4, 1]
+dice: [5, 1, 2, 3, 3, 6, 3, 2, 4, 1] | RAND_MAX is 32767
 1 argument(s): ["spine"]
 NO_SUCH_SETTING is nil
 2027-01-01 00:00:00, a Friday in January

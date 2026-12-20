@@ -66,6 +66,7 @@ pub fn check(program: &mut Program, lib: &Library) -> Result<(), Vec<CheckError>
         funcs: HashMap::new(),
         natives: lib.natives.clone(),
         handles: lib.handles.iter().cloned().collect(),
+        globals: HashMap::new(),
         scopes: Vec::new(),
         errors: Vec::new(),
         loops: 0,
@@ -110,8 +111,26 @@ pub fn check(program: &mut Program, lib: &Library) -> Result<(), Vec<CheckError>
     program
         .functions
         .extend(lib.prelude.functions.iter().cloned());
+    // Constants: the library's, then the prelude's, then the program's own,
+    // each able to use the ones before it.
+    let taken = lib.constant_names();
+    for g in &program.globals {
+        if taken.contains(&g.name) {
+            c.err(g.pos, format!("`{}` is a stdlib constant", g.name));
+        }
+    }
+    program.globals.retain(|g| !taken.contains(&g.name));
+    let mut globals = lib.prelude.globals.clone();
+    globals.append(&mut program.globals);
+    program.globals = globals;
     program.structs.insert(0, error_struct());
     c.declare(program);
+    for k in &lib.constants {
+        c.globals.insert(k.name.clone(), k.ty.clone());
+    }
+    for g in &mut program.globals {
+        c.global(g);
+    }
     for f in &mut program.functions {
         c.function(f);
     }
@@ -130,6 +149,9 @@ struct Checker {
     funcs: HashMap<String, Sig>,
     natives: HashMap<String, Native>,
     handles: HashSet<String>,
+    /// Constants every function can read: the library's and the program's
+    /// own top-level ones.
+    globals: HashMap<String, Type>,
     scopes: Vec<HashMap<String, Type>>,
     errors: Vec<CheckError>,
     /// How many loops enclose the statement being checked.
@@ -309,16 +331,58 @@ impl Checker {
     }
 
     fn lookup(&self, name: &str) -> Option<&Type> {
+        self.lookup_local(name).or_else(|| self.globals.get(name))
+    }
+
+    fn lookup_local(&self, name: &str) -> Option<&Type> {
         self.scopes.iter().rev().find_map(|s| s.get(name))
     }
 
     fn define(&mut self, name: &str, ty: Type, pos: Pos) {
+        if self.globals.contains_key(name) {
+            self.err(
+                pos,
+                format!("`{name}` is a constant for the whole program; use another name"),
+            );
+            return;
+        }
         let scope = self.scopes.last_mut().expect("a scope");
         if scope.contains_key(name) {
             self.err(pos, format!("`{name}` is already declared in this block"));
         } else {
             scope.insert(name.to_string(), ty);
         }
+    }
+
+    /// A top-level constant: its value may use the constants before it.
+    fn global(&mut self, g: &mut Global) {
+        self.scopes = vec![HashMap::new()];
+        self.known_type(&g.ty, g.pos);
+        if self.globals.contains_key(&g.name) {
+            self.err(g.pos, format!("constant `{}` is defined twice", g.name));
+            return;
+        }
+        if matches!(g.ty, Type::Nil) {
+            self.err(g.pos, "a constant cannot have the type nil");
+        }
+        self.expect(&mut g.value, &g.ty);
+        self.globals.insert(g.name.clone(), g.ty.clone());
+    }
+
+    /// Whether `name` is a constant: written in capitals (also a local
+    /// one), or a library constant such as `stdin`.
+    fn is_constant(&self, name: &str) -> bool {
+        is_constant_name(name)
+            || (self.globals.contains_key(name) && self.lookup_local(name).is_none())
+    }
+
+    /// Report a write to a constant; `true` if it is one.
+    fn constant_write(&mut self, name: &str, pos: Pos) -> bool {
+        if self.is_constant(name) {
+            self.err(pos, format!("`{name}` is a constant: it cannot change"));
+            return true;
+        }
+        false
     }
 
     fn function(&mut self, f: &mut Function) {
@@ -617,6 +681,9 @@ impl Checker {
 
     /// The type of an assignment target.
     fn place(&mut self, place: &mut Place) -> Option<Type> {
+        if self.constant_write(&place.name, place.pos) {
+            return None;
+        }
         let Some(mut ty) = self.lookup(&place.name).cloned() else {
             self.err(place.pos, format!("undeclared variable `{}`", place.name));
             return None;
@@ -1223,7 +1290,7 @@ impl Checker {
                     let inner = std::mem::replace(&mut **expr, Expr::Nil(Pos::default()));
                     *arg = inner;
                 }
-                if as_place(arg).is_none() {
+                let Some(target) = as_place(arg) else {
                     self.err(
                         arg.pos(),
                         format!(
@@ -1231,6 +1298,9 @@ impl Checker {
                             call.name
                         ),
                     );
+                    return None;
+                };
+                if self.constant_write(&target.name, target.pos) {
                     return None;
                 }
             }
@@ -1349,7 +1419,13 @@ impl Checker {
                         }
                         None => None,
                     };
-                    let is_place = as_place(&call.args[1]).is_some();
+                    let target = as_place(&call.args[1]);
+                    let is_place = target.is_some();
+                    if let Some(t) = &target
+                        && self.constant_write(&t.name, t.pos)
+                    {
+                        return Some(Ty::Of(Type::Bool));
+                    }
                     if !is_place {
                         self.err(
                             call.args[1].pos(),

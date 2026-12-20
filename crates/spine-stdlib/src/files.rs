@@ -43,8 +43,6 @@ pub(crate) struct OpenFile {
 
 /// Where a `File` reads and writes. The standard streams go through the
 /// run's own input and output, so tests can capture them.
-// The `stdin`, `stdout` and `stderr` constants arrive with globals.
-#[allow(dead_code)]
 pub(crate) enum Target {
     Disk(DiskFile),
     Stdin,
@@ -510,8 +508,23 @@ fn dirname(_: &mut Ctx, args: Vec<Value>) -> Result {
     Ok(Value::Str(dirname_of(text(&args[0])).into()))
 }
 
+fn stdin(_: &mut Ctx) -> Value {
+    OpenFile::handle(Target::Stdin)
+}
+
+fn stdout(_: &mut Ctx) -> Value {
+    OpenFile::handle(Target::Stdout)
+}
+
+fn stderr(_: &mut Ctx) -> Value {
+    OpenFile::handle(Target::Stderr)
+}
+
 pub fn add(lib: &mut Library) {
     lib.handle("File")
+        .constant("File stdin", stdin)
+        .constant("File stdout", stdout)
+        .constant("File stderr", stderr)
         .func("fopen(path string, mode string) File", fopen)
         .func("fclose(f File)", fclose)
         .func("fflush(f File)", fflush)

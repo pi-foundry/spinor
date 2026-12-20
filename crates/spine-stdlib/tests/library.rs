@@ -250,3 +250,67 @@ fn files() {
             .contains("`fprintf`: `%d` (value 1) needs an int")
     );
 }
+
+#[test]
+fn constants() {
+    let src = r#"int SIZE = 3;
+list int SQUARES = [SIZE * SIZE, SIZE + 1];
+string LABEL = $"size {SIZE}";
+float TAU = 2 * M_PI;
+
+func area(r float) float {
+    return M_PI * r * r;
+}
+
+func main() {
+    print(SIZE, SQUARES, LABEL, TAU == M_PI * 2, area(1) == M_PI);
+    print(EOF, RAND_MAX, CLOCKS_PER_SEC, M_E > 2.718);
+    fprintf(stdout, "%s %d\n", "to stdout", SIZE);
+    fputs("line\n", stdout);
+    int N_MAX = 2;
+    int c = fgetc(stdin);
+    string word;
+    fscanf(stdin, "%s", &word);
+    print((char) c, word, N_MAX, fgetc(stdin) == EOF);
+    return;
+}
+"#;
+    let lib = spine_stdlib::library();
+    let program = spine::compile_with(src, &lib).unwrap_or_else(|e| panic!("{e:?}"));
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let out: spine::Output = buf.clone();
+    let options = Options {
+        workers: 1,
+        input: Some(Arc::new(spine::input::Input::from_text("xyes"))),
+        ..Options::default()
+    };
+    spine::interp::run_with(&program, &lib, out, &options).unwrap();
+    assert_eq!(
+        String::from_utf8(buf.lock().unwrap().clone()).unwrap(),
+        "3 [9, 4] size 3 true true\n-1 32767 1000000 true\nto stdout 3\nline\nx yes 2 true\n"
+    );
+    let errors = |src: &str| match spine::compile_with(src, &lib) {
+        Ok(_) => String::new(),
+        Err(e) => e
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    };
+    let main = |body: &str| format!("int SIZE = 1;\nfunc main() {{\n    {body}\n    return;\n}}\n");
+    assert!(errors(&main("SIZE = 2;")).contains("`SIZE` is a constant: it cannot change"));
+    assert!(errors(&main("int SIZE = 2;")).contains("constant for the whole program"));
+    assert!(errors(&main("int LOCAL = 1; LOCAL = 2;")).contains("`LOCAL` is a constant"));
+    assert!(errors(&main("stdout = stdin;")).contains("`stdout` is a constant"));
+    assert!(errors(&main("int x = 0; recv(chan(1), SIZE);")).contains("`SIZE` is a constant"));
+    assert!(errors("int EOF = 2;\nfunc main() { return; }").contains("`EOF` is a stdlib constant"));
+    assert!(errors("int total = 2;\nfunc main() { return; }").contains("must be a constant"));
+    assert!(
+        errors("int AA = BB;\nint BB = 1;\nfunc main() { return; }")
+            .contains("undeclared variable `BB`")
+    );
+    assert!(
+        errors("struct HTTP { int x; }\nfunc main() { return; }")
+            .contains("a struct name has a lowercase letter")
+    );
+}

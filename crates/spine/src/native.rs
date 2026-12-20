@@ -178,6 +178,19 @@ pub struct Library {
     /// Handle types, such as `File`: values only the library's functions
     /// make, with no fields and no zero value.
     pub(crate) handles: std::collections::BTreeSet<String>,
+    /// Constants the library gives every program, such as `EOF` or
+    /// `stdin`, made once per run before `main`.
+    pub(crate) constants: Vec<NativeConst>,
+}
+
+/// Makes a library constant's value at the start of a run.
+pub type ConstFn = fn(&mut Ctx<'_>) -> Value;
+
+#[derive(Clone)]
+pub struct NativeConst {
+    pub name: String,
+    pub ty: Type,
+    pub init: ConstFn,
 }
 
 impl Library {
@@ -217,7 +230,33 @@ impl Library {
             crate::parser::parse(src).unwrap_or_else(|e| panic!("bad stdlib prelude: {e}"));
         self.prelude.structs.extend(program.structs);
         self.prelude.functions.extend(program.functions);
+        self.prelude.globals.extend(program.globals);
         self
+    }
+
+    /// Add a constant every program can read, declared as Spine writes a
+    /// variable (`"int EOF"`, `"File stdin"`); `init` makes its value once
+    /// per run, before `main`. A library constant may have a lowercase
+    /// name, as C's `stdin` does; a program's own constants are written in
+    /// capitals. Constants written in Spine can also go in the prelude:
+    /// `float M_PI = 3.14159;`.
+    pub fn constant(&mut self, decl: &str, init: ConstFn) -> &mut Library {
+        let (ty, name) = crate::parser::parse_declaration(decl)
+            .unwrap_or_else(|e| panic!("bad stdlib constant `{decl}`: {e}"));
+        self.constants.push(NativeConst { name, ty, init });
+        self
+    }
+
+    /// The names of every constant the library adds, sorted.
+    pub fn constant_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .constants
+            .iter()
+            .map(|c| c.name.clone())
+            .chain(self.prelude.globals.iter().map(|g| g.name.clone()))
+            .collect();
+        names.sort();
+        names
     }
 
     /// Declare a handle type, such as `File`: programs can name it, pass

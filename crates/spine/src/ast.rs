@@ -9,6 +9,29 @@ use crate::lexer::Pos;
 pub struct Program {
     pub structs: Vec<StructDef>,
     pub functions: Vec<Function>,
+    /// Top-level constants (`int MAX = 100;`), in the order written.
+    pub globals: Vec<Global>,
+}
+
+/// A top-level constant: `float RATE = 0.5;`. Its value is worked out once,
+/// before `main` runs, and never changes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Global {
+    pub ty: Type,
+    pub name: String,
+    pub value: Expr,
+    pub pos: Pos,
+}
+
+/// Whether `name` is written as a constant: two or more characters, a
+/// capital letter first and no lowercase letters (`MAX`, `M_PI`, `EOF`).
+/// A struct name has a lowercase letter (`Point`, `NotFound`), or is a
+/// single capital letter.
+pub fn is_constant_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(char::is_uppercase)
+        && name.chars().count() >= 2
+        && !name.chars().any(char::is_lowercase)
 }
 
 /// `int`, `float`, `char`, `bool`, `string`, `chan T`, or a struct name.

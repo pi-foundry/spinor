@@ -32,6 +32,17 @@ fn sorted(mut v: Vec<String>) -> Vec<String> {
 }
 
 #[test]
+fn every_stdlib_constant_is_in_the_token_file() {
+    let listed = array(&tokens(), "stdlib_constants");
+    let constants = spine_stdlib::library().constant_names();
+    assert_eq!(
+        sorted(listed),
+        sorted(constants),
+        "update syntax/spine.tokens.json, then run python3 syntax/generate.py"
+    );
+}
+
+#[test]
 fn every_stdlib_function_is_in_the_token_file() {
     let listed = array(&tokens(), "stdlib");
     let functions = spine_stdlib::library().function_names();

@@ -1,0 +1,10 @@
+8x8 board, 64 cells
+knight moves from a corner: 2 | from the middle: 8
+sin(30 degrees) = 0.500
+rook
+knight
+bishop
+spin 1 sees 5 pieces and 64 cells
+EOF is -1 | RAND_MAX is 32767 | CLOCKS_PER_SEC is 1000000
+M_PI = 3.141593, M_E = 2.718282
+stdout, stdin and stderr are Files: fprintf(stdout, ...) is printf

@@ -31,9 +31,9 @@ Areas so far: input and output (`<stdio.h>` without files: C-compatible
 strings and characters (`<string.h>`, `<ctype.h>` and seven PHP helpers),
 math (`<math.h>`), system and time (`<stdlib.h>` and `<time.h>`),
 Python-style collection helpers, Go-style `WaitGroup` and `Mutex`, and
-files and folders (C's `FILE` functions and PHP's file functions). More
-are on the way: constants such as `EOF`, and a small TCP and HTTP
-library.
+files and folders (C's `FILE` functions and PHP's file functions), and
+C's constants (`EOF`, `RAND_MAX`, `M_PI`, `stdin`, `stdout`, `stderr`).
+A small TCP and HTTP library is on the way.
 
 ## License
 

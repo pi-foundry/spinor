@@ -148,7 +148,7 @@
         },
         {
           "name": "constant.language.spine",
-          "match": "\\b(?:false|true|nil)\\b"
+          "match": "\\b(?:stderr|stdout|false|stdin|true|nil)\\b"
         },
         {
           "name": "support.function.builtin.spine",

@@ -207,7 +207,7 @@ for (string w in counts) { print(w, counts[w]); }
 for (char c in "spine") { print(c); }
 ```
 
-**Variables.** C-style declarations, always inside a function:
+**Variables.** C-style declarations, inside a function:
 
 ```c
 int n = 3;
@@ -220,6 +220,17 @@ Zero values: `0`, `0.0`, `'\0'`, `false`, `""`, `nil` for a `T?`, empty collecti
 `chan` field has no zero value either, so it needs a literal that sets the
 channel. A name cannot be declared twice in the same block; an inner block
 may reuse it.
+
+**Constants.** A name of two or more characters in capitals, with no
+lowercase letter (`MAX`, `M_PI`), is a constant: it can never change, as
+in C's `#define` names. The only top-level declarations are constants,
+with a value: `int SIZE = 8;`. They are worked out in order before `main`
+runs (one may use those before it), and every function and spin reads
+them. There are no shared variables: spins share only channels. A local
+`int LIMIT = 3;` is a constant too. Struct names keep a lowercase letter
+(`Point`, `NotFound`), so `struct HTTP` is an error. The stdlib adds `EOF`,
+`RAND_MAX`, `CLOCKS_PER_SEC`, `M_PI`, `M_E`, and the Files `stdin`,
+`stdout` and `stderr`.
 
 **Everything is mutable and everything is a value.** Assignment, passing
 an argument, `spin` arguments and channel sends all **copy**. Changing a

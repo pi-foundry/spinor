@@ -22,7 +22,9 @@ CONTROL = T["keywords"]["control"]
 DECLARATION = T["keywords"]["declaration"]
 CONCURRENCY = T["keywords"]["concurrency"]
 KEYWORDS = CONTROL + DECLARATION + CONCURRENCY
-CONSTANTS = T["constants"]
+# ALL-CAPS stdlib constants (EOF, M_PI) already match the CONSTANT pattern;
+# the lowercase ones (stdin, stdout, stderr) are highlighted as words.
+CONSTANTS = T["constants"] + [c for c in T["stdlib_constants"] if not c.isupper()]
 TYPES = T["types"]
 BUILTINS = T["builtins"]
 STDLIB = T["stdlib"]

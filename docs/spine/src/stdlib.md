@@ -200,7 +200,23 @@ gives NaN (`sqrt(-1)`), not an error.
 {{#include ../../../examples/math.spn}}
 ```
 
+## Constants
+
+The stdlib's constants, from C. Like a program's own constants, they
+never change.
+
+| Constant | Type | Value |
+| --- | --- | --- |
+| `EOF` | `int` | `-1`, what `getchar`, `fgetc` and `scanf` give at the end of input. |
+| `RAND_MAX` | `int` | `32767`, the largest number `rand` gives. |
+| `CLOCKS_PER_SEC` | `int` | `1000000`, the `clock()` units in a second. |
+| `M_PI`, `M_E` | `float` | π and e. |
+| `stdin`, `stdout`, `stderr` | `File` | The standard streams, for `fgets`, `fscanf`, `fprintf` and the rest. |
+
+```c
+{{#include ../../../examples/constants.spn}}
+```
+
 ## Coming next
 
-Constants such as `EOF`, `RAND_MAX` and the `stdin`, `stdout` and
-`stderr` files, and a small TCP and HTTP library.
+A small TCP and HTTP library.

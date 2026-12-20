@@ -344,8 +344,18 @@ fn c_tm(v: &Value) -> libc::tm {
     tm
 }
 
+fn rand_max(_: &mut Ctx) -> Value {
+    Value::Int(32767)
+}
+
+fn clocks_per_sec(_: &mut Ctx) -> Value {
+    Value::Int(1_000_000)
+}
+
 pub fn add(lib: &mut Library) {
     lib.prelude(PRELUDE)
+        .constant("int RAND_MAX", rand_max)
+        .constant("int CLOCKS_PER_SEC", clocks_per_sec)
         .func("atoi(s string) int", atoi)
         .func("atof(s string) float", atof)
         .func("strtol(s string, base int) int", strtol)

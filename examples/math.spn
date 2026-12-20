@@ -6,7 +6,7 @@ func main() {
     print(floor(2.7), ceil(2.1), round(2.5), round(-2.5), fabs(-3));
     print(fmod(7.5, 2), fmod(-7.5, 2));
     float pi = 4 * atan(1);
-    print(sin(pi / 2), cos(0), atan2(1, 1) * 4 == pi);
+    print(sin(pi / 2), cos(0), atan2(1, 1) * 4 == pi, pi == M_PI, M_E == exp(1));
     print(exp(0), log(exp(2)), log10(1000));
     print(sqrt(-1));                     // NaN, as in C
     return;

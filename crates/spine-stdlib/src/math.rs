@@ -62,8 +62,18 @@ binary! {
     hypot => f64::hypot,
 }
 
+fn pi(_: &mut Ctx) -> Value {
+    Value::Float(std::f64::consts::PI)
+}
+
+fn e(_: &mut Ctx) -> Value {
+    Value::Float(std::f64::consts::E)
+}
+
 pub fn add(lib: &mut Library) {
-    lib.func("sqrt(x float) float", sqrt)
+    lib.constant("float M_PI", pi)
+        .constant("float M_E", e)
+        .func("sqrt(x float) float", sqrt)
         .func("pow(x float, y float) float", pow)
         .func("exp(x float) float", exp)
         .func("log(x float) float", log)

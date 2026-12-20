@@ -66,26 +66,46 @@ impl From<LexError> for ParseError {
     }
 }
 
+/// A struct (type) name: a capital letter first, and not a constant name.
 fn is_capitalized(name: &str) -> bool {
-    name.chars().next().is_some_and(char::is_uppercase)
+    name.chars().next().is_some_and(char::is_uppercase) && !is_constant_name(name)
 }
 
 /// Parse a whole program.
 pub fn parse(src: &str) -> Result<Program, ParseError> {
     let tokens = lex(src)?;
     let mut parser = Parser { tokens, i: 0 };
-    let mut program = Program {
-        structs: Vec::new(),
-        functions: Vec::new(),
-    };
+    let mut program = Program::default();
     loop {
         match parser.peek() {
             Tok::Eof => return Ok(program),
             Tok::Struct => program.structs.push(parser.struct_def()?),
             Tok::Func => program.functions.push(parser.function()?),
-            _ => return Err(parser.error("expected `func` or `struct`".into())),
+            _ if parser.at_type() => program.globals.push(parser.global()?),
+            _ => {
+                return Err(parser.error(
+                    "expected `func`, `struct`, or a constant such as `int MAX = 10;`".into(),
+                ));
+            }
         }
     }
+}
+
+/// A stdlib constant's declaration, as `Library::constant` reads it:
+/// `int EOF`, `File stdin`.
+pub fn parse_declaration(text: &str) -> Result<(Type, String), ParseError> {
+    let tokens = lex(text)?;
+    let mut p = Parser { tokens, i: 0 };
+    let ty = p.ty()?;
+    let name = match p.peek().clone() {
+        Tok::Ident(name) => {
+            p.advance();
+            name
+        }
+        _ => return Err(p.error("expected the constant's name".into())),
+    };
+    p.expect(Tok::Eof, "after the declaration")?;
+    Ok((ty, name))
 }
 
 /// A stdlib function's signature, as `Library::func` reads it:
@@ -212,10 +232,56 @@ impl Parser {
         }
     }
 
+    /// `int MAX = 10;` at the top level.
+    fn global(&mut self) -> PResult<Global> {
+        let pos = self.pos();
+        let ty = self.ty()?;
+        let name_pos = self.pos();
+        let name = self.var_name("for the constant")?;
+        if !is_constant_name(&name) {
+            return Err(ParseError {
+                msg: format!(
+                    "a top-level variable must be a constant, named in capitals such as `{}`: spins share only channels",
+                    name.to_uppercase()
+                ),
+                pos: name_pos,
+            });
+        }
+        self.expect(
+            Tok::Assign,
+            "after the constant's name: a constant needs a value",
+        )?;
+        let value = self.expr()?;
+        self.expect(Tok::Semi, "after the constant")?;
+        Ok(Global {
+            ty,
+            name,
+            value,
+            pos,
+        })
+    }
+
+    /// A variable's name: lowercase, or a constant's (`MAX`).
+    fn var_name(&mut self, context: &str) -> PResult<String> {
+        match self.peek().clone() {
+            Tok::Ident(name) if is_constant_name(&name) => {
+                self.advance();
+                Ok(name)
+            }
+            _ => self.name(context),
+        }
+    }
+
     /// A lowercase name: function, variable, parameter or field.
     fn name(&mut self, context: &str) -> PResult<String> {
         let pos = self.pos();
         match self.peek().clone() {
+            Tok::Ident(name) if is_constant_name(&name) => Err(ParseError {
+                msg: format!(
+                    "`{name}` is written like a constant; only variables can be constants (use a lowercase name {context})"
+                ),
+                pos,
+            }),
             Tok::Ident(name) if is_capitalized(&name) => Err(ParseError {
                 msg: format!(
                     "`{name}` starts with a capital letter; only struct names do (use a lowercase name {context})"
@@ -384,6 +450,14 @@ impl Parser {
                 self.advance();
                 name
             }
+            Tok::Ident(name) if is_constant_name(&name) => {
+                return Err(ParseError {
+                    msg: format!(
+                        "`{name}` is written like a constant; a struct name has a lowercase letter, such as `Http`"
+                    ),
+                    pos: self.pos(),
+                });
+            }
             Tok::Ident(name) => {
                 return Err(ParseError {
                     msg: format!("struct names start with a capital letter: `{name}`"),
@@ -533,7 +607,7 @@ impl Parser {
         let pos = self.pos();
         if self.at_type() {
             let ty = self.ty()?;
-            let name = self.name("for the variable")?;
+            let name = self.var_name("for the variable")?;
             if self.peek() == &Tok::Comma {
                 let mut vars = vec![(ty, name)];
                 while self.eat(&Tok::Comma) {
@@ -543,7 +617,7 @@ impl Parser {
                         ));
                     }
                     let ty = self.ty()?;
-                    vars.push((ty, self.name("for the variable")?));
+                    vars.push((ty, self.var_name("for the variable")?));
                 }
                 self.expect(
                     Tok::Assign,

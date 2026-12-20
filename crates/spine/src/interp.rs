@@ -10,13 +10,13 @@ use std::collections::HashMap;
 use std::fmt;
 use std::io::Write;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::ast::*;
 use crate::input::Input;
 use crate::lexer::Pos;
-use crate::native::{Ctx, ExitRequest, Library, Native, State};
+use crate::native::{Ctx, ExitRequest, Library, Native, NativeConst, State};
 use crate::value::{Key, StructInfo, Value};
 
 /// An error while running, or a thrown value on its way to a `catch`.
@@ -136,6 +136,11 @@ struct Inner {
     stack_reserve: usize,
     args: Vec<String>,
     state: State,
+    /// The library's constants and the program's own, in order.
+    constants: Vec<NativeConst>,
+    program_globals: Vec<Global>,
+    /// Their values, set once by the main spin before `main` runs.
+    globals: OnceLock<HashMap<String, Value>>,
 }
 
 /// Cheap to clone: every spin holds one.
@@ -200,6 +205,9 @@ pub fn run_with(
             options.args.clone()
         },
         state: State::default(),
+        constants: lib.constants.clone(),
+        program_globals: program.globals.clone(),
+        globals: OnceLock::new(),
     }));
     let config = spinor::Config::default()
         .stack_size(options.stack_size)
@@ -215,6 +223,9 @@ pub fn run_with(
     // `resume_unwind` skips the panic hook, so nothing extra is printed.
     let result = panic::catch_unwind(AssertUnwindSafe(|| {
         spinor::run_with(config, move || {
+            if let Err(error) = interp.init_globals() {
+                panic::resume_unwind(Box::new(error));
+            }
             interp.spin_body("main", Vec::new(), main_pos)
         })
     }));
@@ -233,6 +244,31 @@ pub fn run_with(
 }
 
 impl Interp {
+    /// Work out every constant, in order, before `main` runs: each may use
+    /// the ones before it.
+    fn init_globals(&self) -> Result<(), RuntimeError> {
+        let mut scope = Scope::new();
+        for k in &self.0.constants {
+            let mut ctx = Ctx {
+                out: &self.0.out,
+                input: &self.0.input,
+                structs: &self.0.structs,
+                outs: Vec::new(),
+                args: &self.0.args,
+                state: &self.0.state,
+                ret: Some(&k.ty),
+            };
+            scope.insert(k.name.clone(), (k.init)(&mut ctx));
+        }
+        let mut scopes = vec![scope];
+        for g in &self.0.program_globals {
+            let value = self.expr(&g.value, &mut scopes)?;
+            scopes[0].insert(g.name.clone(), value);
+        }
+        let _ = self.0.globals.set(scopes.pop().unwrap_or_default());
+        Ok(())
+    }
+
     /// The body of a spin: call the function, and turn an error into a
     /// panic that ends the run.
     fn spin_body(&self, name: &str, args: Vec<Value>, pos: Pos) {
@@ -892,7 +928,12 @@ impl Interp {
             }
             Expr::Str(s, _) => Ok(Value::Str(s.clone())),
             Expr::Bool(b, _) => Ok(Value::Bool(*b)),
-            Expr::Var { name, pos } => match scopes.iter().rev().find_map(|s| s.get(name)) {
+            Expr::Var { name, pos } => match scopes
+                .iter()
+                .rev()
+                .find_map(|s| s.get(name))
+                .or_else(|| self.0.globals.get().and_then(|g| g.get(name)))
+            {
                 Some(v) => Ok(v.clone()),
                 None => err(*pos, format!("undeclared variable `{name}`")),
             },

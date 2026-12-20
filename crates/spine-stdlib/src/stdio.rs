@@ -176,28 +176,33 @@ fn sscanf_check(args: &[ArgInfo]) -> std::result::Result<(), String> {
     check_scanf("sscanf", args, 1)
 }
 
+fn eof(_: &mut Ctx) -> Value {
+    Value::Int(-1)
+}
+
 pub fn add(lib: &mut Library) {
-    lib.func_checked(
-        "printf(format string, args ...any) int",
-        printf,
-        Some(printf_check),
-    )
-    .func_checked(
-        "sprintf(format string, args ...any) string",
-        sprintf,
-        Some(sprintf_check),
-    )
-    .func_checked(
-        "scanf(format string, vars ...&any) int",
-        scanf,
-        Some(scanf_check),
-    )
-    .func_checked(
-        "sscanf(s string, format string, vars ...&any) int",
-        sscanf,
-        Some(sscanf_check),
-    )
-    .func("putchar(c char) int", putchar)
-    .func("getchar() int", getchar)
-    .func("puts(s string) int", puts);
+    lib.constant("int EOF", eof)
+        .func_checked(
+            "printf(format string, args ...any) int",
+            printf,
+            Some(printf_check),
+        )
+        .func_checked(
+            "sprintf(format string, args ...any) string",
+            sprintf,
+            Some(sprintf_check),
+        )
+        .func_checked(
+            "scanf(format string, vars ...&any) int",
+            scanf,
+            Some(scanf_check),
+        )
+        .func_checked(
+            "sscanf(s string, format string, vars ...&any) int",
+            sscanf,
+            Some(sscanf_check),
+        )
+        .func("putchar(c char) int", putchar)
+        .func("getchar() int", getchar)
+        .func("puts(s string) int", puts);
 }

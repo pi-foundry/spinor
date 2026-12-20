@@ -28,4 +28,5 @@ saved copy next to it.
 | `system.spn` | Numbers from text, `rand`, the command line and times. |
 | `helpers.spn` | The list, dict and set helpers. |
 | `sync.spn` | `WaitGroup` and `Mutex`. |
+| `constants.spn` | Top-level constants, local ones, and the stdlib's (`EOF`, `M_PI`, `stdout`). |
 | `files.spn` | Files and folders: `fopen`, `fprintf`, `fscanf`, `fgets` and PHP's file functions. |

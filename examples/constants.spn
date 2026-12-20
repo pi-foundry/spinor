@@ -1,0 +1,56 @@
+// Constants: an ALL-CAPS name never changes, as in C's #define names.
+// A top-level declaration must be a constant: spins share nothing but
+// channels, so there are no shared variables to guard. Constants are
+// worked out once, in order, before main runs, so one may use another.
+
+int BOARD = 8;
+int CELLS = BOARD * BOARD;
+list string PIECES = ["rook", "knight", "bishop", "queen", "king"];
+string TITLE = $"{BOARD}x{BOARD} board, {CELLS} cells";
+float DEGREE = M_PI / 180;    // the stdlib's constants come first
+
+// A function reads constants like any variable.
+func on_board(row int, col int) bool {
+    return row >= 0 && row < BOARD && col >= 0 && col < BOARD;
+}
+
+// The squares a knight can reach from (row, col).
+func knight_moves(row int, col int) int {
+    list (int, int) jumps = [(1, 2), (2, 1), (2, -1), (1, -2), (-1, -2), (-2, -1), (-2, 1), (-1, 2)];
+    int n = 0;
+    for ((int, int) j in jumps) {
+        if (on_board(row + j.0, col + j.1)) {
+            n = n + 1;
+        }
+    }
+    return n;
+}
+
+func report(id int, done chan int) {
+    // Spins read the same constants.
+    print($"spin {id} sees {len(PIECES)} pieces and {CELLS} cells");
+    done <- id;
+    return;
+}
+
+func main() {
+    print(TITLE);
+    print("knight moves from a corner:", knight_moves(0, 0), "| from the middle:", knight_moves(3, 3));
+    print($"sin(30 degrees) = {sin(30 * DEGREE):F3}");
+
+    // A local constant: written in capitals, so it cannot change either.
+    int LIMIT = 3;
+    for (int i = 0; i < LIMIT; i = i + 1) {
+        print(PIECES[i]);
+    }
+
+    chan int done = chan(0);
+    spin report(1, done);
+    <-done;
+
+    // The stdlib's constants, from C.
+    print("EOF is", EOF, "| RAND_MAX is", RAND_MAX, "| CLOCKS_PER_SEC is", CLOCKS_PER_SEC);
+    printf("M_PI = %.6f, M_E = %.6f\n", M_PI, M_E);
+    fprintf(stdout, "stdout, stdin and stderr are Files: %s\n", "fprintf(stdout, ...) is printf");
+    return;
+}

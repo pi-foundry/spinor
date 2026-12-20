@@ -15,13 +15,13 @@ func main() {
     int q, int r = div(17, 5);
     print("17 / 5 =", q, "remainder", r, "| abs:", abs(-8));
 
-    // rand: the same seed gives the same numbers, from 0 to 32767.
+    // rand: the same seed gives the same numbers, from 0 to RAND_MAX.
     srand(2026);
     list int rolls;
     for (int i = 0; i < 10; i = i + 1) {
         rolls = append(rolls, rand() % 6 + 1);
     }
-    print("dice:", rolls);
+    print("dice:", rolls, "| RAND_MAX is", RAND_MAX);
 
     // The command line: the program's name comes first.
     print(argc(), "argument(s):", argv());
