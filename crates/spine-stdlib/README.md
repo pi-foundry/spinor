@@ -26,8 +26,9 @@ The `spine` command
 it. A failing function throws Spine's built-in
 `struct Error { string area; string msg; }`.
 
-Areas so far: math (`<math.h>`). More are on the way: input and output
-with C-compatible `printf` and `scanf`, strings, system and time,
+Areas so far: input and output (`<stdio.h>` without files: C-compatible
+`printf` and `scanf`, `sprintf`, `sscanf`, `getchar`, `putchar`, `puts`)
+and math (`<math.h>`). More are on the way: strings, system and time,
 collections, files and directories, and a small TCP and HTTP library.
 
 ## License

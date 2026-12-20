@@ -17,7 +17,7 @@ Prism.languages.spine = {
   'builtin-type': { pattern: /\b(?:string|float|bool|chan|char|dict|list|int|set)\b/, alias: 'keyword' },
   boolean: /\b(?:true|false)\b/,
   nil: { pattern: /\bnil\b/, alias: 'constant' },
-  builtin: /\b(?:append|delete|atan2|close|floor|hypot|log10|print|round|sleep|acos|asin|atan|ceil|chan|fabs|fmod|recv|sqrt|cos|exp|has|len|log|pow|sin|tan)\b(?=\s*\()/,
+  builtin: /\b(?:getchar|putchar|sprintf|append|delete|printf|sscanf|atan2|close|floor|hypot|log10|print|round|scanf|sleep|acos|asin|atan|ceil|chan|fabs|fmod|puts|recv|sqrt|cos|exp|has|len|log|pow|sin|tan)\b(?=\s*\()/,
   constant: /\b[A-Z][A-Z0-9_]+\b/,
   'class-name': /\b[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*\b/,
   'function-call': { pattern: /\b[a-z_][A-Za-z0-9_]*(?=\s*\()/, alias: 'function' },

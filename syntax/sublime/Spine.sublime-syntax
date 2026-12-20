@@ -27,7 +27,7 @@ contexts:
       scope: storage.type.spine
     - match: '\b(?:false|true|nil)\b'
       scope: constant.language.spine
-    - match: '\b(?:append|delete|atan2|close|floor|hypot|log10|print|round|sleep|acos|asin|atan|ceil|chan|fabs|fmod|recv|sqrt|cos|exp|has|len|log|pow|sin|tan)\b(?=\s*\()'
+    - match: '\b(?:getchar|putchar|sprintf|append|delete|printf|sscanf|atan2|close|floor|hypot|log10|print|round|scanf|sleep|acos|asin|atan|ceil|chan|fabs|fmod|puts|recv|sqrt|cos|exp|has|len|log|pow|sin|tan)\b(?=\s*\()'
       scope: support.function.builtin.spine
     - match: '\b(?:string|float|bool|chan|char|dict|list|int|set)\b'
       scope: storage.type.spine

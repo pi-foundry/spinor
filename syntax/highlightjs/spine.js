@@ -20,7 +20,7 @@
         keyword: ['if', 'else', 'while', 'for', 'in', 'break', 'continue', 'return', 'try', 'catch', 'throw', 'func', 'struct', 'spin', 'yield'].join(' '),
         type: ['int', 'float', 'char', 'bool', 'string', 'chan', 'list', 'dict', 'set'].join(' '),
         literal: ['true', 'false', 'nil'].join(' '),
-        built_in: ['acos', 'append', 'asin', 'atan', 'atan2', 'ceil', 'chan', 'close', 'cos', 'delete', 'exp', 'fabs', 'floor', 'fmod', 'has', 'hypot', 'len', 'log', 'log10', 'pow', 'print', 'recv', 'round', 'sin', 'sleep', 'sqrt', 'tan'].join(' ')
+        built_in: ['acos', 'append', 'asin', 'atan', 'atan2', 'ceil', 'chan', 'close', 'cos', 'delete', 'exp', 'fabs', 'floor', 'fmod', 'getchar', 'has', 'hypot', 'len', 'log', 'log10', 'pow', 'print', 'printf', 'putchar', 'puts', 'recv', 'round', 'scanf', 'sin', 'sleep', 'sprintf', 'sqrt', 'sscanf', 'tan'].join(' ')
       },
       contains: [
         hljs.C_LINE_COMMENT_MODE,

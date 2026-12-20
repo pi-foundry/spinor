@@ -15,7 +15,7 @@ syn keyword spineNil nil
 syn keyword spineTodo contained TODO FIXME XXX NOTE
 
 syn match spineFunction "\<[a-z_][A-Za-z0-9_]*\ze\s*("
-syn match spineBuiltin "\<\(acos\|append\|asin\|atan\|atan2\|ceil\|chan\|close\|cos\|delete\|exp\|fabs\|floor\|fmod\|has\|hypot\|len\|log\|log10\|pow\|print\|recv\|round\|sin\|sleep\|sqrt\|tan\)\ze\s*("
+syn match spineBuiltin "\<\(acos\|append\|asin\|atan\|atan2\|ceil\|chan\|close\|cos\|delete\|exp\|fabs\|floor\|fmod\|getchar\|has\|hypot\|len\|log\|log10\|pow\|print\|printf\|putchar\|puts\|recv\|round\|scanf\|sin\|sleep\|sprintf\|sqrt\|sscanf\|tan\)\ze\s*("
 syn match spineStruct "\<[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*\>"
 syn match spineConstant "\<[A-Z][A-Z0-9_]\+\>"
 syn match spineNumber "\<\(0[xX][0-9a-fA-F_]\+\|[0-9][0-9_]*\(\.[0-9][0-9_]*\)\=\([eE][+-]\=[0-9]\+\)\=\)\>"

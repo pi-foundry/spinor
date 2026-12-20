@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::ast::*;
+use crate::input::Input;
 use crate::lexer::Pos;
 use crate::native::{Ctx, Library, Native};
 use crate::value::{Key, StructInfo, Value};
@@ -77,7 +78,7 @@ impl fmt::Display for RunError {
 impl std::error::Error for RunError {}
 
 /// Settings for one run.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Options {
     /// Bytes of stack per spin (default 8 MiB, like a C thread). The OS
     /// backs only the pages a spin touches.
@@ -87,6 +88,19 @@ pub struct Options {
     pub stack_reserve: usize,
     /// Worker threads (default: one per CPU). 1 gives a fixed order.
     pub workers: usize,
+    /// Where `scanf` and `getchar` read; `None` means standard input.
+    pub input: Option<Arc<Input>>,
+}
+
+impl fmt::Debug for Options {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Options")
+            .field("stack_size", &self.stack_size)
+            .field("stack_reserve", &self.stack_reserve)
+            .field("workers", &self.workers)
+            .field("input", &self.input.as_ref().map(|_| "custom"))
+            .finish()
+    }
 }
 
 impl Default for Options {
@@ -95,6 +109,7 @@ impl Default for Options {
             stack_size: 8 * 1024 * 1024,
             stack_reserve: 64 * 1024,
             workers: std::thread::available_parallelism().map_or(1, |n| n.get()),
+            input: None,
         }
     }
 }
@@ -105,6 +120,7 @@ pub type Output = Arc<Mutex<dyn Write + Send>>;
 struct Inner {
     functions: HashMap<String, Function>,
     natives: HashMap<String, Native>,
+    input: Arc<Input>,
     structs: HashMap<String, (Arc<StructInfo>, Vec<Type>)>,
     out: Output,
     stack_reserve: usize,
@@ -159,6 +175,10 @@ pub fn run_with(
     let interp = Interp(Arc::new(Inner {
         functions,
         natives: lib.natives.clone(),
+        input: options
+            .input
+            .clone()
+            .unwrap_or_else(|| Arc::new(Input::stdin())),
         structs,
         out,
         stack_reserve: options.stack_reserve,
@@ -252,11 +272,7 @@ impl Interp {
         spinor::maybe_yield();
         let Some(f) = self.0.functions.get(name) else {
             if let Some(native) = self.0.natives.get(name) {
-                let mut ctx = Ctx {
-                    out: &self.0.out,
-                    structs: &self.0.structs,
-                };
-                return (native.func)(&mut ctx, args).map_err(|e| self.error(&e.area, e.msg, pos));
+                return self.native(native, args, pos).map(|(v, _)| v);
             }
             return err(pos, format!("unknown function `{name}`"));
         };
@@ -274,6 +290,24 @@ impl Interp {
             // checker also keeps `break` and `continue` inside loops.
             Flow::Normal | Flow::Break | Flow::Continue => Ok(Value::Bool(false)),
         }
+    }
+
+    /// Run a stdlib function; also give back what it stored for its `&`
+    /// arguments.
+    fn native(
+        &self,
+        native: &Native,
+        args: Vec<Value>,
+        pos: Pos,
+    ) -> Result<(Value, Vec<Option<Value>>), RuntimeError> {
+        let mut ctx = Ctx {
+            out: &self.0.out,
+            input: &self.0.input,
+            structs: &self.0.structs,
+            outs: vec![None; args.len()],
+        };
+        let value = (native.func)(&mut ctx, args).map_err(|e| self.error(&e.area, e.msg, pos))?;
+        Ok((value, ctx.outs))
     }
 
     fn builtin(&self, call: &Call, scopes: &mut Vec<Scope>) -> Result<Option<Value>, RuntimeError> {
@@ -770,8 +804,21 @@ impl Interp {
                     return Ok(v);
                 }
                 let args = self.args(&call.args, scopes)?;
+                if !self.0.functions.contains_key(&call.name)
+                    && let Some(native) = self.0.natives.get(&call.name)
+                {
+                    spinor::maybe_yield();
+                    let (value, outs) = self.native(native, args, call.pos)?;
+                    for (arg, out) in call.args.iter().zip(outs) {
+                        if let (Some(out), Some(place)) = (out, as_place(arg)) {
+                            self.assign(&place, out, scopes)?;
+                        }
+                    }
+                    return Ok(value);
+                }
                 self.call(&call.name, args, call.pos)
             }
+            Expr::AddrOf { pos, .. } => err(*pos, "`&` outside a call that stores into it"),
             Expr::Field { expr, field, pos } => {
                 let base = self.expr(expr, scopes)?;
                 match base.field(field) {

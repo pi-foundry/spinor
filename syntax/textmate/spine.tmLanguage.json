@@ -116,7 +116,7 @@
         },
         {
           "name": "support.function.builtin.spine",
-          "match": "\\b(?:append|delete|atan2|close|floor|hypot|log10|print|round|sleep|acos|asin|atan|ceil|chan|fabs|fmod|recv|sqrt|cos|exp|has|len|log|pow|sin|tan)\\b(?=\\s*\\()"
+          "match": "\\b(?:getchar|putchar|sprintf|append|delete|printf|sscanf|atan2|close|floor|hypot|log10|print|round|scanf|sleep|acos|asin|atan|ceil|chan|fabs|fmod|puts|recv|sqrt|cos|exp|has|len|log|pow|sin|tan)\\b(?=\\s*\\()"
         },
         {
           "name": "storage.type.builtin.spine",

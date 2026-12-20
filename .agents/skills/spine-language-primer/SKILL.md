@@ -282,6 +282,23 @@ to know that the channel is closed.
 
 You cannot define a function named like a built-in.
 
+## Standard library
+
+The `spine` command always loads the standard library, so its functions
+are in scope with no import. Their names are reserved like the built-ins.
+A failing function throws `Error { string area; string msg; }`.
+
+- **Input and output:** `printf(format, ...)`, `sprintf(format, ...)` (returns a
+  `string`), `scanf(format, &a, &b)`, `sscanf(s, format, &a)`, `getchar()`
+  (`-1` at the end of input), `putchar(c)`, `puts(s)`. Formats follow C.
+  With a literal format, a wrong count or type is a compile error. `scanf`
+  and `sscanf` need `&` before each variable, and return how many values
+  they stored (`-1` if the input ended first), so loop with
+  `while (scanf("%d", &n) == 1) { ... }`.
+- **Math:** `sqrt pow exp log log10 sin cos tan asin acos atan atan2 floor
+  ceil round fabs fmod hypot`, on floats (ints convert on their own).
+
+
 ## Concurrency rules
 
 - `spin f(a, b);` evaluates and copies `a` and `b` in the current spin,

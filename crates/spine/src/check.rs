@@ -14,7 +14,7 @@ use std::fmt;
 
 use crate::ast::*;
 use crate::lexer::Pos;
-use crate::native::{Library, Native};
+use crate::native::{ArgInfo, Library, Native};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckError {
@@ -923,6 +923,13 @@ impl Checker {
                 }
                 t
             }
+            Expr::AddrOf { pos, .. } => {
+                self.err(
+                    *pos,
+                    "`&` only goes before a variable that a function such as `scanf` stores into",
+                );
+                return None;
+            }
             Expr::Cast { to, expr, pos } => {
                 let from = self.value(expr, None)?;
                 if !cast_allowed(&from, to) {
@@ -1125,10 +1132,40 @@ impl Checker {
         let mut types = Vec::new();
         for (i, arg) in call.args.iter_mut().enumerate() {
             let param = sig.params.get(i).or(sig.variadic.as_ref())?;
+            // `scanf("%d", &n)`: the function stores into `n`, so, as in C,
+            // the call marks it with `&`, and `n` must be assignable.
+            if sig.variadic_out && i >= n {
+                let Expr::AddrOf { expr, .. } = arg else {
+                    self.err(
+                        arg.pos(),
+                        format!(
+                            "`{}` stores into this argument, so it needs `&` in front, as in `&x`",
+                            call.name
+                        ),
+                    );
+                    return None;
+                };
+                let inner = std::mem::replace(&mut **expr, Expr::Nil(Pos::default()));
+                *arg = inner;
+                if as_place(arg).is_none() {
+                    self.err(
+                        arg.pos(),
+                        format!(
+                            "`{}` stores into this argument, so it must be a variable, a field or an element",
+                            call.name
+                        ),
+                    );
+                    return None;
+                }
+            }
+            let literal = match arg {
+                Expr::Str(text, _) => Some(text.to_string()),
+                _ => None,
+            };
             let want = subst(param, &binds);
             if !has_vars(&want) {
                 self.expect(arg, &want);
-                types.push(want);
+                types.push(ArgInfo { ty: want, literal });
                 continue;
             }
             let pos = arg.pos();
@@ -1140,7 +1177,7 @@ impl Checker {
                 );
                 return None;
             }
-            types.push(got);
+            types.push(ArgInfo { ty: got, literal });
         }
         if let Some(check) = native.check
             && let Err(msg) = check(&types)

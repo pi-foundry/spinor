@@ -19,7 +19,7 @@ error it finds, not only the first one.
 | `cannot tell what this channel carries; declare it first` | `chan(n)` needs a `chan T` type from context. Declare a variable or pass it to a `chan T` parameter. |
 | `expected a bool, found an int` | Conditions must be `bool`: write `if (n != 0)`, not `if (n)`. |
 | ``expected a char, found an int (convert it with a cast: `(char) ...`)`` | Narrowing needs a cast: `char c = (char) n;`. The same for a float into an int. |
-| `` `%` needs ints, found a float `` | `%` and the bitwise operators work on ints only. Use `(int)`, or the stdlib's `fmod` once it exists. |
+| `` `%` needs ints, found a float `` | `%` and the bitwise operators work on ints only. Use `(int)`, or `fmod` from the standard library. |
 | ``cannot cast an int to a bool`` | Compare instead: `n != 0`. |
 | `expected a string, found an int` (on `+`) | There is no number-to-string conversion. Use `print("n =", n)`. |
 | ``undeclared variable `x` `` | Declare it with a type first: `int x = 3;`. |

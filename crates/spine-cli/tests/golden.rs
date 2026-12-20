@@ -3,6 +3,8 @@
 //! A program that must fail also has `examples/NAME.err` with the error.
 //! A program whose line order depends on timing (time slices) says so in a
 //! line `// golden: any order`; its lines are compared sorted.
+//! A program that reads input gets `examples/NAME.in` as its standard
+//! input; any other program gets an empty one.
 //!
 //! After an intended change of output, regenerate the files with
 //! `SPINE_BLESS=1 cargo test -p spine-lang-cli --test golden`, then read the
@@ -20,7 +22,7 @@ fn examples_dir() -> PathBuf {
 
 /// Run one program on one worker, with the standard library as the
 /// `spine` command loads it; return its output and its error, if any.
-fn run(src: &str) -> (String, Option<String>) {
+fn run(src: &str, input: &str) -> (String, Option<String>) {
     let lib = spine_stdlib::library();
     let program = match spine::compile_with(src, &lib) {
         Ok(program) => program,
@@ -33,6 +35,7 @@ fn run(src: &str) -> (String, Option<String>) {
     let out: spine::Output = buf.clone();
     let options = Options {
         workers: 1,
+        input: Some(Arc::new(spine::input::Input::from_text(input))),
         ..Options::default()
     };
     let result = spine::interp::run_with(&program, &lib, out, &options);
@@ -60,7 +63,8 @@ fn every_example_matches_its_saved_output() {
     let mut failures = Vec::new();
     for path in &paths {
         let src = fs::read_to_string(path).unwrap();
-        let (out, err) = run(&src);
+        let input = fs::read_to_string(path.with_extension("in")).unwrap_or_default();
+        let (out, err) = run(&src, &input);
         let out_path = path.with_extension("out");
         let err_path = path.with_extension("err");
         if bless {

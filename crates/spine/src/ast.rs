@@ -344,6 +344,12 @@ pub enum Expr {
         zero: Option<Type>,
         pos: Pos,
     },
+    /// `&x` as a call argument, for a stdlib function that stores into `x`
+    /// (`scanf`). The checker removes it, leaving `x`.
+    AddrOf {
+        expr: Box<Expr>,
+        pos: Pos,
+    },
     /// `(float) n`. The checker also adds casts where C converts on its
     /// own: an int used as a float, a char used as an int.
     Cast {
@@ -367,7 +373,8 @@ impl Expr {
             | Expr::List { pos, .. }
             | Expr::Set { pos, .. }
             | Expr::Dict { pos, .. }
-            | Expr::Index { pos, .. } => *pos,
+            | Expr::Index { pos, .. }
+            | Expr::AddrOf { pos, .. } => *pos,
             Expr::Call(call) => call.pos,
             Expr::Int(_, pos)
             | Expr::Float(_, pos)

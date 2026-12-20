@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::ast::{Program, Type};
+use crate::input::Input;
 use crate::interp::Output;
 use crate::value::{StructInfo, Value};
 
@@ -46,13 +47,31 @@ impl NativeError {
 /// What a stdlib function may use while it runs.
 pub struct Ctx<'a> {
     pub(crate) out: &'a Output,
+    pub(crate) input: &'a Input,
     pub(crate) structs: &'a HashMap<String, (Arc<StructInfo>, Vec<Type>)>,
+    /// Values to store into the variables passed as `&` arguments, by
+    /// argument position.
+    pub(crate) outs: Vec<Option<Value>>,
 }
 
 impl Ctx<'_> {
     /// Where `print` writes (standard output, or a test's buffer).
     pub fn out(&self) -> &Output {
         self.out
+    }
+
+    /// Where `scanf` and `getchar` read (standard input, or a test's text).
+    pub fn input(&self) -> &Input {
+        self.input
+    }
+
+    /// Store `value` into the variable given as argument `index`, which
+    /// must be one of the signature's `&` parameters. The interpreter does
+    /// the store when the function returns.
+    pub fn store(&mut self, index: usize, value: Value) {
+        if let Some(slot) = self.outs.get_mut(index) {
+            *slot = Some(value);
+        }
     }
 
     /// A value of a struct from the prelude, with its fields in order.
@@ -67,9 +86,18 @@ impl Ctx<'_> {
 /// function with no result).
 pub type NativeFn = fn(&mut Ctx<'_>, Vec<Value>) -> Result<Value, NativeError>;
 
-/// An extra compile-time check for a call, given the argument types (for
-/// example: `sum` needs numbers). `Err` holds the message.
-pub type NativeCheck = fn(&[Type]) -> Result<(), String>;
+/// What the checker knows about one argument of a call.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArgInfo {
+    pub ty: Type,
+    /// The text, when the argument is a string literal (a format string).
+    pub literal: Option<String>,
+}
+
+/// An extra compile-time check for a call, given its arguments (for
+/// example: `sum` needs numbers, `printf`'s format must suit its values).
+/// `Err` holds the message.
+pub type NativeCheck = fn(&[ArgInfo]) -> Result<(), String>;
 
 /// A parsed signature: parameter types, an optional `...` parameter that
 /// takes the rest, and the result type. Types may hold variables (`T`).
@@ -78,6 +106,9 @@ pub struct Signature {
     pub name: String,
     pub params: Vec<Type>,
     pub variadic: Option<Type>,
+    /// `...&any`: the `...` arguments are variables the function stores
+    /// into (as `scanf` does). A call may write `&x` or plain `x`.
+    pub variadic_out: bool,
     pub ret: Option<Type>,
 }
 
@@ -175,8 +206,8 @@ mod tests {
         })
     }
 
-    fn numbers(types: &[Type]) -> Result<(), String> {
-        match &types[0] {
+    fn numbers(args: &[ArgInfo]) -> Result<(), String> {
+        match &args[0].ty {
             Type::List(t) if matches!(**t, Type::Int | Type::Float) => Ok(()),
             other => Err(format!("`sum` needs a list of numbers, found a {other}")),
         }

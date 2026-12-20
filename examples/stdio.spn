@@ -1,0 +1,48 @@
+// C's printf and scanf, from the standard library. When the format is a
+// string literal, the checker matches each `%` with its value, so a wrong
+// type is a compile error. scanf stores into the variables marked with `&`.
+// This program reads examples/stdio.in when run as a golden test:
+//   spine examples/stdio.spn < examples/stdio.in
+
+func main() {
+    // A report from lines of "name score" pairs, until the input ends.
+    string name;
+    int score;
+    int total = 0;
+    int count = 0;
+    printf("%-8s|%6s\n", "name", "score");
+    printf("%s\n", "--------+------");
+    while (scanf("%s %d", &name, &score) == 2) {
+        printf("%-8s|%6d\n", name, score);
+        total = total + score;
+        count = count + 1;
+    }
+    printf("%d players, average %.2f\n", count, (float) total / count);
+
+    // Numbers in other bases and widths.
+    printf("[%5d] [%-5d] [%05d] [%+d]\n", 42, 42, 42, 42);
+    printf("hex %x, HEX %#X, octal %o\n", 255, 255, 8);
+    printf("%e %g %g %.3a\n", 1234.5, 0.0001, 1e20, 1.0);
+    printf("%c%c%c %5.2s| 100%%\n", 'S', 'p', 'n', "spine");
+
+    // sprintf makes a string; sscanf reads one.
+    string stamp = sprintf("%04d-%02d-%02d", 2026, 12, 20);
+    int y;
+    int m;
+    int d;
+    int n = sscanf(stamp, "%d-%d-%d", &y, &m, &d);
+    print(stamp, n, y, m, d);
+
+    // A width limits what %s and %[ take.
+    string word;
+    string digits;
+    sscanf("abc12345xyz", "%2s%*[a-z]%3[0-9]", &word, &digits);
+    print(word, digits);
+
+    // Character by character: putchar writes one, puts writes a line.
+    putchar('o');
+    putchar('k');
+    putchar('\n');
+    puts("done");
+    return;
+}

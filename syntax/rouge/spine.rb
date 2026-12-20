@@ -20,7 +20,7 @@ module Rouge
       DECLARATIONS = Set.new(%w(func struct))
       CONSTANTS = Set.new(%w(true false nil))
       TYPES = Set.new(%w(int float char bool string chan list dict set))
-      FUNCTIONS = Set.new(%w(acos append asin atan atan2 ceil chan close cos delete exp fabs floor fmod has hypot len log log10 pow print recv round sin sleep sqrt tan))
+      FUNCTIONS = Set.new(%w(acos append asin atan atan2 ceil chan close cos delete exp fabs floor fmod getchar has hypot len log log10 pow print printf putchar puts recv round scanf sin sleep sprintf sqrt sscanf tan))
 
       state :root do
         rule %r/\s+/, Text::Whitespace

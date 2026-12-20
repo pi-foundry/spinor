@@ -98,10 +98,14 @@ pub fn parse_signature(text: &str) -> Result<crate::native::Signature, ParseErro
     p.expect(Tok::LParen, "after the function name")?;
     let mut params = Vec::new();
     let mut variadic = None;
+    let mut variadic_out = false;
     if !p.eat(&Tok::RParen) {
         loop {
             p.name("for the parameter")?;
             let rest = p.eat(&Tok::Ellipsis);
+            if rest {
+                variadic_out = p.eat(&Tok::Amp);
+            }
             let ty = if matches!(p.peek(), Tok::Ident(n) if n == "any") {
                 p.advance();
                 Type::Any
@@ -130,6 +134,7 @@ pub fn parse_signature(text: &str) -> Result<crate::native::Signature, ParseErro
         name,
         params,
         variadic,
+        variadic_out,
         ret,
     })
 }
@@ -695,7 +700,18 @@ impl Parser {
         let mut args = Vec::new();
         if !self.eat(&Tok::RParen) {
             loop {
-                args.push(self.expr()?);
+                // `&x`: C's address-of, accepted before an argument that a
+                // stdlib function stores into (`scanf("%d", &n)`).
+                let pos = self.pos();
+                if self.eat(&Tok::Amp) {
+                    let expr = self.unary()?;
+                    args.push(Expr::AddrOf {
+                        expr: Box::new(expr),
+                        pos,
+                    });
+                } else {
+                    args.push(self.expr()?);
+                }
                 if self.eat(&Tok::RParen) {
                     break;
                 }

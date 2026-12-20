@@ -40,7 +40,7 @@ class SpineLexer(RegexLexer):
             (words(("if", "else", "while", "for", "in", "break", "continue", "return", "try", "catch", "throw", "spin", "yield"), suffix=r"\b"), Keyword),
             (words(("func", "struct"), suffix=r"\b"), Keyword.Declaration),
             (words(("true", "false", "nil"), suffix=r"\b"), Keyword.Constant),
-            (words(("acos", "append", "asin", "atan", "atan2", "ceil", "chan", "close", "cos", "delete", "exp", "fabs", "floor", "fmod", "has", "hypot", "len", "log", "log10", "pow", "print", "recv", "round", "sin", "sleep", "sqrt", "tan"), suffix=r"(?=\s*\()"), Name.Builtin),
+            (words(("acos", "append", "asin", "atan", "atan2", "ceil", "chan", "close", "cos", "delete", "exp", "fabs", "floor", "fmod", "getchar", "has", "hypot", "len", "log", "log10", "pow", "print", "printf", "putchar", "puts", "recv", "round", "scanf", "sin", "sleep", "sprintf", "sqrt", "sscanf", "tan"), suffix=r"(?=\s*\()"), Name.Builtin),
             (words(("int", "float", "char", "bool", "string", "chan", "list", "dict", "set"), suffix=r"\b"), Keyword.Type),
             (r"\b[A-Z][A-Z0-9_]+\b", Name.Constant),
             (r"\b[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*\b", Name.Class),

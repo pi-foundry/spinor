@@ -29,7 +29,7 @@
 (defconst spine-keywords '("if" "else" "while" "for" "in" "break" "continue" "return" "try" "catch" "throw" "func" "struct" "spin" "yield"))
 (defconst spine-types '("int" "float" "char" "bool" "string" "chan" "list" "dict" "set"))
 (defconst spine-constants '("true" "false" "nil"))
-(defconst spine-functions '("acos" "append" "asin" "atan" "atan2" "ceil" "chan" "close" "cos" "delete" "exp" "fabs" "floor" "fmod" "has" "hypot" "len" "log" "log10" "pow" "print" "recv" "round" "sin" "sleep" "sqrt" "tan"))
+(defconst spine-functions '("acos" "append" "asin" "atan" "atan2" "ceil" "chan" "close" "cos" "delete" "exp" "fabs" "floor" "fmod" "getchar" "has" "hypot" "len" "log" "log10" "pow" "print" "printf" "putchar" "puts" "recv" "round" "scanf" "sin" "sleep" "sprintf" "sqrt" "sscanf" "tan"))
 
 (defconst spine-font-lock-keywords
   `(("\\_<func\\s-+\\([a-z_][A-Za-z0-9_]*\\)" 1 font-lock-function-name-face)
