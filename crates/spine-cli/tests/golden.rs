@@ -4,7 +4,8 @@
 //! A program whose line order depends on timing (time slices) says so in a
 //! line `// golden: any order`; its lines are compared sorted.
 //! A program that reads input gets `examples/NAME.in` as its standard
-//! input; any other program gets an empty one.
+//! input; any other program gets an empty one. The tests run in UTC, so
+//! `localtime` gives the same fields on every machine.
 //!
 //! After an intended change of output, regenerate the files with
 //! `SPINE_BLESS=1 cargo test -p spine-lang-cli --test golden`, then read the
@@ -51,6 +52,9 @@ fn sorted(text: &str) -> String {
 
 #[test]
 fn every_example_matches_its_saved_output() {
+    // SAFETY: this is the only test in this binary, and it sets TZ before
+    // any thread or time function starts.
+    unsafe { std::env::set_var("TZ", "UTC") };
     let bless = std::env::var_os("SPINE_BLESS").is_some();
     let mut paths: Vec<PathBuf> = fs::read_dir(examples_dir())
         .unwrap()

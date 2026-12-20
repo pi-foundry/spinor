@@ -15,6 +15,13 @@
   "builtins": ["print", "sleep", "chan", "close", "len", "recv", "append", "has", "delete"],
   "stdlib": [
     "printf", "sprintf", "scanf", "sscanf", "putchar", "getchar", "puts",
+    "strlen", "strcmp", "strncmp", "strchr", "strrchr", "strstr", "strcat",
+    "toupper", "tolower", "isdigit", "isalpha", "isalnum", "isspace", "isupper",
+    "islower", "substr", "str_replace", "str_repeat", "str_pad", "trim",
+    "explode", "implode",
+    "atoi", "atof", "strtol", "abs", "div", "rand", "srand", "exit", "abort",
+    "getenv", "argc", "argv", "time", "clock", "difftime", "localtime", "mktime",
+    "strftime",
     "sqrt", "pow", "exp", "log", "log10", "sin", "cos", "tan", "asin", "acos",
     "atan", "atan2", "floor", "ceil", "round", "fabs", "fmod", "hypot"
   ],

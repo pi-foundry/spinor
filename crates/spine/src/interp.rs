@@ -16,7 +16,7 @@ use std::time::Duration;
 use crate::ast::*;
 use crate::input::Input;
 use crate::lexer::Pos;
-use crate::native::{Ctx, Library, Native};
+use crate::native::{Ctx, ExitRequest, Library, Native, State};
 use crate::value::{Key, StructInfo, Value};
 
 /// An error while running, or a thrown value on its way to a `catch`.
@@ -61,6 +61,10 @@ pub enum RunError {
         blocked: usize,
     },
     Spinor(spinor::RunError),
+    /// The program called `exit(code)` (or `abort()`, code 134).
+    Exit {
+        code: i32,
+    },
 }
 
 impl fmt::Display for RunError {
@@ -71,6 +75,7 @@ impl fmt::Display for RunError {
                 write!(f, "all spins are asleep - deadlock! ({blocked} blocked)")
             }
             RunError::Spinor(e) => write!(f, "{e}"),
+            RunError::Exit { code } => write!(f, "exit status {code}"),
         }
     }
 }
@@ -90,6 +95,9 @@ pub struct Options {
     pub workers: usize,
     /// Where `scanf` and `getchar` read; `None` means standard input.
     pub input: Option<Arc<Input>>,
+    /// The program's command-line arguments, its own name first, for
+    /// `argc` and `argv`. Empty gives a single `"spine"`.
+    pub args: Vec<String>,
 }
 
 impl fmt::Debug for Options {
@@ -99,6 +107,7 @@ impl fmt::Debug for Options {
             .field("stack_reserve", &self.stack_reserve)
             .field("workers", &self.workers)
             .field("input", &self.input.as_ref().map(|_| "custom"))
+            .field("args", &self.args)
             .finish()
     }
 }
@@ -110,6 +119,7 @@ impl Default for Options {
             stack_reserve: 64 * 1024,
             workers: std::thread::available_parallelism().map_or(1, |n| n.get()),
             input: None,
+            args: Vec::new(),
         }
     }
 }
@@ -124,6 +134,8 @@ struct Inner {
     structs: HashMap<String, (Arc<StructInfo>, Vec<Type>)>,
     out: Output,
     stack_reserve: usize,
+    args: Vec<String>,
+    state: State,
 }
 
 /// Cheap to clone: every spin holds one.
@@ -182,6 +194,12 @@ pub fn run_with(
         structs,
         out,
         stack_reserve: options.stack_reserve,
+        args: if options.args.is_empty() {
+            vec!["spine".into()]
+        } else {
+            options.args.clone()
+        },
+        state: State::default(),
     }));
     let config = spinor::Config::default()
         .stack_size(options.stack_size)
@@ -206,7 +224,10 @@ pub fn run_with(
         Ok(Err(other)) => Err(RunError::Spinor(other)),
         Err(payload) => match payload.downcast::<RuntimeError>() {
             Ok(error) => Err(RunError::Runtime(*error)),
-            Err(payload) => panic::resume_unwind(payload),
+            Err(payload) => match payload.downcast::<ExitRequest>() {
+                Ok(exit) => Err(RunError::Exit { code: exit.0 }),
+                Err(payload) => panic::resume_unwind(payload),
+            },
         },
     }
 }
@@ -305,6 +326,8 @@ impl Interp {
             input: &self.0.input,
             structs: &self.0.structs,
             outs: vec![None; args.len()],
+            args: &self.0.args,
+            state: &self.0.state,
         };
         let value = (native.func)(&mut ctx, args).map_err(|e| self.error(&e.area, e.msg, pos))?;
         Ok((value, ctx.outs))
@@ -754,6 +777,42 @@ impl Interp {
                 value => cast(value, to, *pos),
             },
             Expr::Nil(_) => Ok(Value::Nil),
+            Expr::Interp(parts, pos) => {
+                let mut out = String::new();
+                for part in parts {
+                    match part {
+                        InterpExpr::Text(text) => out.push_str(text),
+                        // The width is part of the C format.
+                        InterpExpr::Hole {
+                            expr,
+                            format: Some((_, c_format)),
+                            ..
+                        } => {
+                            let value = self.expr(expr, scopes)?;
+                            let text = crate::format::sprintf(c_format, &[value])
+                                .map_err(|msg| self.error("format", msg, *pos))?;
+                            out.push_str(&text);
+                        }
+                        InterpExpr::Hole {
+                            expr,
+                            width,
+                            format: None,
+                        } => {
+                            let text = self.expr(expr, scopes)?.to_string();
+                            let w = width.map_or(0, |w| w.unsigned_abs() as usize);
+                            let pad = w.saturating_sub(text.chars().count());
+                            if width.is_some_and(|w| w < 0) {
+                                out.push_str(&text);
+                                out.extend(std::iter::repeat_n(' ', pad));
+                            } else {
+                                out.extend(std::iter::repeat_n(' ', pad));
+                                out.push_str(&text);
+                            }
+                        }
+                    }
+                }
+                Ok(Value::Str(out.into()))
+            }
             Expr::List { items, .. } => Ok(Value::List(Arc::new(self.args(items, scopes)?))),
             Expr::Set { items, .. } => Ok(Value::Set(Arc::new(
                 self.args(items, scopes)?.into_iter().map(Key).collect(),

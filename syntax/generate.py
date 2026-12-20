@@ -90,6 +90,29 @@ def textmate():
             "strings": {
                 "patterns": [
                     {
+                        # $"Hi {name}": C#-style interpolation.
+                        "name": "string.interpolated.spine",
+                        "begin": r'\$"',
+                        "end": '"',
+                        "patterns": [
+                            {"name": "constant.character.escape.spine", "match": r"\{\{|\}\}"},
+                            {"name": "constant.character.escape.spine", "match": ESCAPE},
+                            {
+                                "name": "meta.interpolation.spine",
+                                "begin": r"\{",
+                                "end": r"\}",
+                                "beginCaptures": {
+                                    "0": {"name": "punctuation.section.interpolation.begin.spine"}
+                                },
+                                "endCaptures": {
+                                    "0": {"name": "punctuation.section.interpolation.end.spine"}
+                                },
+                                "contentName": "source.spine",
+                                "patterns": [{"include": "$self"}],
+                            },
+                        ],
+                    },
+                    {
                         "name": "string.quoted.double.spine",
                         "begin": '"',
                         "end": '"',
@@ -261,6 +284,26 @@ contexts:
           pop: true
 
   strings:
+    - match: '\\$"'
+      scope: punctuation.definition.string.begin.spine
+      push:
+        - meta_scope: string.interpolated.spine
+        - match: '\\{{\\{{|\\}}\\}}'
+          scope: constant.character.escape.spine
+        - match: {q(ESCAPE)}
+          scope: constant.character.escape.spine
+        - match: '\\{{'
+          scope: punctuation.section.interpolation.begin.spine
+          push:
+            - clear_scopes: 1
+            - meta_scope: meta.interpolation.spine
+            - match: '\\}}'
+              scope: punctuation.section.interpolation.end.spine
+              pop: true
+            - include: main
+        - match: '"'
+          scope: punctuation.definition.string.end.spine
+          pop: true
     - match: '"'
       scope: punctuation.definition.string.begin.spine
       push:
@@ -342,6 +385,9 @@ syn match spineNumber "{VIM_NUMBER}"
 syn match spineOperator "<-\\|\\.\\.\\."
 syn match spineEscape contained "\\\\[ntr0\\\\\\"']"
 syn region spineString start=+"+ skip=+\\\\\\\\\\|\\\\"+ end=+"+ end=+$+ contains=spineEscape
+syn region spineInterp start=+\\$"+ skip=+\\\\\\\\\\|\\\\"+ end=+"+ end=+$+ contains=spineEscape,spineHole,spineBraces
+syn region spineHole contained matchgroup=spineDelimiter start=+{{+ end=+}}+ contains=TOP
+syn match spineBraces contained "{{{{\\|}}}}"
 syn match spineChar "'\\(\\\\.\\|[^\\\\']\\)'"
 syn match spineLineComment "//.*$" contains=spineTodo,@Spell
 syn region spineBlockComment start="/\\*" end="\\*/" contains=spineTodo,@Spell
@@ -361,6 +407,9 @@ hi def link spineNumber Number
 hi def link spineOperator Operator
 hi def link spineEscape SpecialChar
 hi def link spineString String
+hi def link spineInterp String
+hi def link spineBraces SpecialChar
+hi def link spineDelimiter Delimiter
 hi def link spineChar Character
 hi def link spineLineComment Comment
 hi def link spineBlockComment Comment
@@ -514,7 +563,7 @@ color cyan "\\<[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*\\>"
 color brightmagenta "\\<[A-Z][A-Z0-9_]+\\>"
 color brightred "\\<(0[xX][0-9a-fA-F_]+|[0-9][0-9_]*(\\.[0-9][0-9_]*)?([eE][+-]?[0-9]+)?)\\>"
 color brightyellow "<-|\\.\\.\\."
-color red "\\"([^"\\\\]|\\\\.)*\\""
+color red "\\$?\\"([^"\\\\]|\\\\.)*\\""
 color red "'([^'\\\\]|\\\\.)'"
 color brightblack "//.*"
 color brightblack start="/\\*" end="\\*/"
@@ -562,6 +611,29 @@ def highlightjs():
         hljs.C_BLOCK_COMMENT_MODE,
         {{
           className: 'string',
+          begin: /\\$"/,
+          end: '"',
+          illegal: '\\\\n',
+          contains: [
+            {{ className: 'char.escape', begin: /\\{{\\{{|\\}}\\}}/ }},
+            {{ className: 'char.escape', begin: {js_regex(ESCAPE)} }},
+            {{
+              className: 'subst',
+              begin: /\\{{/,
+              end: /\\}}/,
+              keywords: {{
+                keyword: [{js_list(KEYWORDS)}].join(' '),
+                literal: [{js_list(CONSTANTS)}].join(' ')
+              }},
+              contains: [
+                {{ className: 'string', begin: '"', end: '"' }},
+                {{ className: 'number', begin: {js_regex(NUMBER)}, relevance: 0 }}
+              ]
+            }}
+          ]
+        }},
+        {{
+          className: 'string',
           begin: '"',
           end: '"',
           illegal: '\\\\n',
@@ -599,6 +671,21 @@ Prism.languages.spine = {{
     {{ pattern: /\\/\\*[\\s\\S]*?\\*\\//, greedy: true }},
     {{ pattern: /\\/\\/.*/, greedy: true }}
   ],
+  'interpolation-string': {{
+    pattern: /\\$"(?:\\{{\\{{|\\}}\\}}|\\{{[^{{}}"\\r\\n]*(?:"(?:\\\\.|[^\\\\"\\r\\n])*"[^{{}}"\\r\\n]*)*\\}}|\\\\.|[^\\\\"{{}}\\r\\n])*"/,
+    greedy: true,
+    inside: {{
+      interpolation: {{
+        pattern: /((?:^|[^{{])(?:\\{{\\{{)*)\\{{(?!\\{{)(?:[^{{}}"]|"(?:\\\\.|[^\\\\"])*")*\\}}/,
+        lookbehind: true,
+        inside: {{
+          punctuation: /^\\{{|\\}}$/,
+          expression: {{ pattern: /[\\s\\S]+/, inside: null }}
+        }}
+      }},
+      string: /[\\s\\S]+/
+    }}
+  }},
   string: [
     {{ pattern: /"(?:\\\\.|[^\\\\"\\r\\n])*"/, greedy: true }},
     {{ pattern: {js_regex(CHAR)}, greedy: true }}
@@ -616,6 +703,8 @@ Prism.languages.spine = {{
   operator: {js_regex(OPERATOR)},
   punctuation: /[{{}}[\\];(),.:]/
 }};
+Prism.languages.spine['interpolation-string'].inside.interpolation.inside.expression.inside =
+  Prism.languages.spine;
 Prism.languages.spn = Prism.languages.spine;
 """
 
@@ -632,7 +721,7 @@ def pygments_lexer():
 {HEADER}
 """
 
-from pygments.lexer import RegexLexer, bygroups, words
+from pygments.lexer import RegexLexer, bygroups, include, words
 from pygments.token import (
     Comment,
     Keyword,
@@ -661,6 +750,7 @@ class SpineLexer(RegexLexer):
             (r"\\s+", Whitespace),
             (r"//.*?$", Comment.Single),
             (r"/\\*[\\s\\S]*?\\*/", Comment.Multiline),
+            (r\'\\$"\', String.Double, "interp"),
             (r\'"\', String.Double, "string"),
             (r"{CHAR}", String.Char),
             (r"{NUMBER}", Number),
@@ -677,6 +767,18 @@ class SpineLexer(RegexLexer):
             (r"{IDENT}", Name),
             (r"{OPERATOR}", Operator),
             (r"[{{}}\\[\\]();,.:]", Punctuation),
+        ],
+        "interp": [
+            (r"\\{{\\{{|\\}}\\}}", String.Escape),
+            (r"{ESCAPE}", String.Escape),
+            (r"\\{{", String.Interpol, "hole"),
+            (r\'[^\\\\"{{}}\\n]+\', String.Double),
+            (r\'"\', String.Double, "#pop"),
+            (r"[\\\\}}]", String.Double),
+        ],
+        "hole": [
+            (r"\\}}", String.Interpol, "#pop"),
+            include("root"),
         ],
         "string": [
             (r"{ESCAPE}", String.Escape),
@@ -754,6 +856,7 @@ module Rouge
         rule %r/\\s+/, Text::Whitespace
         rule %r(//.*?$), Comment::Single
         rule %r(/\\*.*?\\*/)m, Comment::Multiline
+        rule %r/\\$"/, Str::Double, :interp
         rule %r/"/, Str::Double, :string
         rule {rb_re(CHAR)}, Str::Char
         rule {rb_re(NUMBER)}, Num
@@ -785,6 +888,20 @@ module Rouge
         end
         rule {rb_re(OPERATOR)}, Operator
         rule %r/[{{}}\\[\\]();,.:]/, Punctuation
+      end
+
+      state :interp do
+        rule %r/\\{{\\{{|\\}}\\}}/, Str::Escape
+        rule {rb_re(ESCAPE)}, Str::Escape
+        rule %r/\\{{/, Str::Interpol, :hole
+        rule %r/[^\\\\"{{}}\\n]+/, Str::Double
+        rule %r/"/, Str::Double, :pop!
+        rule %r/[\\\\}}]/, Str::Double
+      end
+
+      state :hole do
+        rule %r/\\}}/, Str::Interpol, :pop!
+        mixin :root
       end
 
       state :string do

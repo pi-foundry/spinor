@@ -18,10 +18,11 @@ spins (goroutines) and channels, built on the
 cargo install spine-lang-cli
 spine program.spn
 spine --workers 1 program.spn      # one thread, fixed order
+spine program.spn a b              # a and b go to argc() and argv()
 ```
 
 Exit codes: `0` success, `1` compile error, `2` runtime error, `3`
-deadlock, `64` bad usage.
+deadlock, `64` bad usage, or the code the program passed to `exit`.
 
 The language, examples and guides are in the
 [repository](https://github.com/pi-foundry/spinor).

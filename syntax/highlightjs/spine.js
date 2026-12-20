@@ -20,11 +20,34 @@
         keyword: ['if', 'else', 'while', 'for', 'in', 'break', 'continue', 'return', 'try', 'catch', 'throw', 'func', 'struct', 'spin', 'yield'].join(' '),
         type: ['int', 'float', 'char', 'bool', 'string', 'chan', 'list', 'dict', 'set'].join(' '),
         literal: ['true', 'false', 'nil'].join(' '),
-        built_in: ['acos', 'append', 'asin', 'atan', 'atan2', 'ceil', 'chan', 'close', 'cos', 'delete', 'exp', 'fabs', 'floor', 'fmod', 'getchar', 'has', 'hypot', 'len', 'log', 'log10', 'pow', 'print', 'printf', 'putchar', 'puts', 'recv', 'round', 'scanf', 'sin', 'sleep', 'sprintf', 'sqrt', 'sscanf', 'tan'].join(' ')
+        built_in: ['abort', 'abs', 'acos', 'append', 'argc', 'argv', 'asin', 'atan', 'atan2', 'atof', 'atoi', 'ceil', 'chan', 'clock', 'close', 'cos', 'delete', 'difftime', 'div', 'exit', 'exp', 'explode', 'fabs', 'floor', 'fmod', 'getchar', 'getenv', 'has', 'hypot', 'implode', 'isalnum', 'isalpha', 'isdigit', 'islower', 'isspace', 'isupper', 'len', 'localtime', 'log', 'log10', 'mktime', 'pow', 'print', 'printf', 'putchar', 'puts', 'rand', 'recv', 'round', 'scanf', 'sin', 'sleep', 'sprintf', 'sqrt', 'srand', 'sscanf', 'str_pad', 'str_repeat', 'str_replace', 'strcat', 'strchr', 'strcmp', 'strftime', 'strlen', 'strncmp', 'strrchr', 'strstr', 'strtol', 'substr', 'tan', 'time', 'tolower', 'toupper', 'trim'].join(' ')
       },
       contains: [
         hljs.C_LINE_COMMENT_MODE,
         hljs.C_BLOCK_COMMENT_MODE,
+        {
+          className: 'string',
+          begin: /\$"/,
+          end: '"',
+          illegal: '\\n',
+          contains: [
+            { className: 'char.escape', begin: /\{\{|\}\}/ },
+            { className: 'char.escape', begin: /\\[ntr0\\\"']/ },
+            {
+              className: 'subst',
+              begin: /\{/,
+              end: /\}/,
+              keywords: {
+                keyword: ['if', 'else', 'while', 'for', 'in', 'break', 'continue', 'return', 'try', 'catch', 'throw', 'func', 'struct', 'spin', 'yield'].join(' '),
+                literal: ['true', 'false', 'nil'].join(' ')
+              },
+              contains: [
+                { className: 'string', begin: '"', end: '"' },
+                { className: 'number', begin: /\b(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*(?:\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9]+)?)\b/, relevance: 0 }
+              ]
+            }
+          ]
+        },
         {
           className: 'string',
           begin: '"',

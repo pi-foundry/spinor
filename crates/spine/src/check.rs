@@ -785,6 +785,45 @@ impl Checker {
             Expr::Float(..) => Type::Float,
             Expr::Char(..) => Type::Char,
             Expr::Str(..) => Type::Str,
+            Expr::Interp(parts, _) => {
+                for part in parts {
+                    let InterpExpr::Hole {
+                        expr,
+                        width,
+                        format,
+                    } = part
+                    else {
+                        continue;
+                    };
+                    let pos = expr.pos();
+                    let Some(ty) = self.value(expr, None) else {
+                        continue;
+                    };
+                    let Some((written, _)) = format else {
+                        continue;
+                    };
+                    // The parser has already checked the format itself.
+                    let Ok((_, kind)) = crate::format::hole_format(written, *width) else {
+                        continue;
+                    };
+                    let ok = match kind {
+                        crate::format::Kind::Int => ty == Type::Int,
+                        _ => matches!(ty, Type::Float | Type::Int),
+                    };
+                    if !ok {
+                        let need = match kind {
+                            crate::format::Kind::Int => "an int",
+                            _ => "a number",
+                        };
+                        let msg = format!(
+                            "the format `{written}` needs {need}, found {}",
+                            crate::format::article(&ty)
+                        );
+                        self.err(pos, msg);
+                    }
+                }
+                Type::Str
+            }
             Expr::Bool(..) => Type::Bool,
             Expr::Nil(_) => Type::Nil,
             Expr::Var { name, pos } => match self.lookup(name) {
@@ -1132,21 +1171,13 @@ impl Checker {
         let mut types = Vec::new();
         for (i, arg) in call.args.iter_mut().enumerate() {
             let param = sig.params.get(i).or(sig.variadic.as_ref())?;
-            // `scanf("%d", &n)`: the function stores into `n`, so, as in C,
-            // the call marks it with `&`, and `n` must be assignable.
+            // `scanf("%d", &n)`: the function stores into `n`, so `n` must
+            // be assignable. `&` is optional, so C lines paste unchanged.
             if sig.variadic_out && i >= n {
-                let Expr::AddrOf { expr, .. } = arg else {
-                    self.err(
-                        arg.pos(),
-                        format!(
-                            "`{}` stores into this argument, so it needs `&` in front, as in `&x`",
-                            call.name
-                        ),
-                    );
-                    return None;
-                };
-                let inner = std::mem::replace(&mut **expr, Expr::Nil(Pos::default()));
-                *arg = inner;
+                if let Expr::AddrOf { expr, .. } = arg {
+                    let inner = std::mem::replace(&mut **expr, Expr::Nil(Pos::default()));
+                    *arg = inner;
+                }
                 if as_place(arg).is_none() {
                     self.err(
                         arg.pos(),

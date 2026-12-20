@@ -26,10 +26,12 @@ use `asdf install` first):
 ```sh
 cargo run --bin spine -- FILE.spn                # one worker thread per CPU
 cargo run --bin spine -- --workers 1 FILE.spn    # one thread: fixed, repeatable order
+cargo run --bin spine -- FILE.spn a b            # a and b go to argc() and argv()
 ```
 
 Exit codes: `0` success, `1` syntax or type error, `2` runtime error,
-`3` deadlock, `64` bad command line. Compile errors print as
+`3` deadlock, `64` bad command line, or the code the program passed to
+`exit`. Compile errors print as
 `FILE.spn:LINE:COL: message`; runtime errors as
 `FILE.spn: runtime error at LINE:COL: message`.
 
@@ -259,6 +261,13 @@ short-circuit.
 - Floats follow IEEE 754 like C: `1.0 / 0.0` prints `inf`.
 - Literals: `42`, `1_000`, `0xFF`, `3.25`, `1e-3`, `'a'`, `true`,
   `false`, `"text"`. Escapes in strings and chars: `\n \t \r \0 \\ \" \'`.
+- `$"..."` strings fill in expressions, as in C#: `$"Hi {name}, {n + 1}"`.
+  `{x,8}` right-aligns to 8 characters and `{x,-8}` left-aligns.
+  `{x:F2}` adds a format: `F2` fixed decimals, `E3` scientific, `G`
+  general, `N2` with thousands commas (numbers), `D5` leading zeros, `X`
+  and `x` hexadecimal (ints only); `{x,8:F2}` does both. `{{` and `}}` write
+  one brace. A hole with no format shows the value as `print` does. A
+  plain `"..."` string never changes, so `"{"` is a brace.
 - `print` shows floats always with a dot or an exponent: `2.0`, `0.1`,
   `1e300`.
 
@@ -292,9 +301,25 @@ A failing function throws `Error { string area; string msg; }`.
   `string`), `scanf(format, &a, &b)`, `sscanf(s, format, &a)`, `getchar()`
   (`-1` at the end of input), `putchar(c)`, `puts(s)`. Formats follow C.
   With a literal format, a wrong count or type is a compile error. `scanf`
-  and `sscanf` need `&` before each variable, and return how many values
+  and `sscanf` store into variables (`&` in front is optional, as in C
+  lines), and return how many values
   they stored (`-1` if the input ended first), so loop with
   `while (scanf("%d", &n) == 1) { ... }`.
+- **Strings:** `strlen strcmp strncmp strcat`, `strchr strrchr strstr`
+  (a position as `int?`, `nil` if not found), `toupper tolower` (a char or
+  a whole string), `isdigit isalpha isalnum isspace isupper islower`, and
+  from PHP `substr(s, start, length)` (negative counts from the end),
+  `str_replace(search, with, s)`, `str_repeat`, `str_pad(s, width, pad)`
+  (negative width pads on the left), `trim`, `explode(sep, s)` and
+  `implode(sep, parts)`. Positions count characters from 0. Every function
+  returns a new string.
+- **System and time:** `atoi atof strtol(s, base) abs div(a, b)` (`div`
+  returns `(int, int)`), `rand srand` (0 to 32767, seed 1 by default),
+  `exit(code)` and `abort()` (end the whole program; no `catch` stops
+  them), `getenv(name)` (`string?`), `argc() argv()` (the program's name
+  first), `time() clock() difftime(end, start)`, and
+  `localtime(t) mktime(tm) strftime(format, tm)` with the stdlib
+  `struct Tm { int tm_sec; ... int tm_isdst; }`, C's fields.
 - **Math:** `sqrt pow exp log log10 sin cos tan asin acos atan atan2 floor
   ceil round fabs fmod hypot`, on floats (ints convert on their own).
 

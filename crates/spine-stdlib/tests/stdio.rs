@@ -66,7 +66,6 @@ fn literal_formats_are_checked() {
             r#"float f = 0.0; scanf("%d", &f);"#,
             "`%d` (variable 1) needs an int variable, found a float",
         ),
-        (r#"scanf("%d", n);"#, "needs `&` in front"),
         (
             r#"scanf("%d", &(n + 1));"#,
             "must be a variable, a field or an element",
@@ -81,6 +80,9 @@ fn literal_formats_are_checked() {
         let got = errors(body);
         assert!(got.contains(want), "{body}\n  want: {want}\n  got: {got}");
     }
+    // `&` is optional, as the plan says, so C lines paste unchanged.
+    assert_eq!(errors(r#"scanf("%d", n);"#), "");
+    assert!(errors(r#"scanf("%d", 5);"#).contains("must be a variable"));
     // A format made at run time is checked when it runs.
     assert_eq!(errors(r#"string f = "%d"; printf(f, "x");"#), "");
     // Correct calls pass.

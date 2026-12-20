@@ -10,7 +10,9 @@ use spine::input::{CharSource, StrSource};
 use spine::native::{ArgInfo, Ctx, Library, NativeError};
 use spine::value::Value;
 
-use crate::{format, scan};
+use spine::format;
+
+use crate::scan;
 
 type Result = std::result::Result<Value, NativeError>;
 

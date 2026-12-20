@@ -25,3 +25,7 @@ path = "src/lib.rs"
 
 [dependencies]
 spinor = { path = "../spinor", version = "0.1.0" }
+
+[dev-dependencies]
+# The printf tests compare with the C library's own snprintf.
+libc = "0.2"

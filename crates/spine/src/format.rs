@@ -4,8 +4,8 @@
 //! read and ignored, since a Spine int is always 64 bits. Output matches
 //! the C library's; the tests compare with the system's `snprintf`.
 
-use spine::ast::Type;
-use spine::value::Value;
+use crate::ast::Type;
+use crate::value::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Flags {
@@ -14,6 +14,9 @@ pub struct Flags {
     pub space: bool,
     pub hash: bool,
     pub zero: bool,
+    /// `'`: thousands separators, written as commas (glibc writes them
+    /// only in a locale that has them; Spine always does).
+    pub group: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,8 +83,7 @@ pub fn parse(format: &str) -> Result<Vec<Piece>, String> {
                 ' ' => flags.space = true,
                 '#' => flags.hash = true,
                 '0' => flags.zero = true,
-                // `'` (thousands separators) is accepted and ignored.
-                '\'' => {}
+                '\'' => flags.group = true,
                 _ => break,
             }
             chars.next();
@@ -184,7 +186,61 @@ pub fn suits(kind: Kind, ty: &Type) -> Result<(), String> {
     Err(format!("needs {need}, found {}{hint}", article(ty)))
 }
 
-fn article(ty: &Type) -> String {
+/// The C format for a `$"..."` hole: its C# format (`F2`, `E3`, `G`, `D5`,
+/// `X`, `x`, `N2`) and width (negative: left-aligned) as a printf format
+/// with one conversion, and the kind of value it takes. `{x,8:F2}` gives
+/// `%8.2f`, `{n,-5:D3}` gives `%-5.3d`, and `N2` gives `%'.2f`.
+pub fn hole_format(format: &str, width: Option<i64>) -> Result<(String, Kind), String> {
+    let mut chars = format.chars();
+    let letter = chars.next().ok_or("an empty format after `:`")?;
+    let digits: String = chars.collect();
+    let precision: Option<usize> = if digits.is_empty() {
+        None
+    } else {
+        match digits.parse() {
+            Ok(n) if n <= 99 => Some(n),
+            _ => {
+                return Err(format!(
+                    "`{format}`: after the letter comes a precision from 0 to 99"
+                ));
+            }
+        }
+    };
+    let (conv, default, kind, group) = match letter {
+        'F' | 'f' => ('f', Some(2), Kind::Float, false),
+        'E' => ('E', Some(6), Kind::Float, false),
+        'e' => ('e', Some(6), Kind::Float, false),
+        'G' => ('G', None, Kind::Float, false),
+        'g' => ('g', None, Kind::Float, false),
+        'N' | 'n' => ('f', Some(2), Kind::Float, true),
+        'D' | 'd' => ('d', None, Kind::Int, false),
+        'X' => ('X', None, Kind::Int, false),
+        'x' => ('x', None, Kind::Int, false),
+        other => {
+            return Err(format!(
+                "unknown format `{other}` (use F, E, G, N, D, X or x, as in C#)"
+            ));
+        }
+    };
+    let mut out = String::from("%");
+    if group {
+        out.push('\'');
+    }
+    if let Some(w) = width {
+        if w < 0 {
+            out.push('-');
+        }
+        out.push_str(&w.unsigned_abs().to_string());
+    }
+    if let Some(p) = precision.or(default) {
+        out.push_str(&format!(".{p}"));
+    }
+    out.push(conv);
+    Ok((out, kind))
+}
+
+/// "a string", "an int": a type with its article, for messages.
+pub fn article(ty: &Type) -> String {
     let name = ty.to_string();
     let vowel = name.starts_with(['a', 'e', 'i', 'o', 'u']);
     format!("{} {name}", if vowel { "an" } else { "a" })
@@ -342,7 +398,10 @@ fn sign(negative: bool, flags: Flags) -> &'static str {
 }
 
 fn int_signed(n: i64, flags: Flags, precision: Option<usize>) -> String {
-    let digits = min_digits(n.unsigned_abs().to_string(), n == 0, precision);
+    let mut digits = min_digits(n.unsigned_abs().to_string(), n == 0, precision);
+    if flags.group {
+        digits = group(&digits);
+    }
     format!("{}{digits}", sign(n < 0, flags))
 }
 
@@ -362,6 +421,9 @@ fn int_unsigned(n: u64, conv: char, flags: Flags, precision: Option<usize>) -> S
         _ => n.to_string(),
     };
     let mut digits = min_digits(digits, n == 0, precision);
+    if flags.group && conv == 'u' {
+        digits = group(&digits);
+    }
     let mut prefix = "";
     if flags.hash {
         match conv {
@@ -391,7 +453,29 @@ fn float(x: f64, conv: char, flags: Flags, precision: Option<usize>) -> String {
         'g' => general(x, precision.unwrap_or(6), flags.hash, upper),
         _ => hex(x, precision, flags.hash, upper),
     };
+    let body = match conv.to_ascii_lowercase() {
+        'f' | 'g' if flags.group && !body.contains(['e', 'E']) => group(&body),
+        _ => body,
+    };
     format!("{s}{body}")
+}
+
+/// Commas between groups of three in the leading digits: `1234567.5`
+/// becomes `1,234,567.5`.
+fn group(number: &str) -> String {
+    let end = number
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(number.len());
+    let (digits, rest) = number.split_at(end);
+    let mut out = String::with_capacity(number.len() + digits.len() / 3);
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out.push_str(rest);
+    out
 }
 
 fn fixed(x: f64, precision: usize, hash: bool) -> String {
@@ -566,6 +650,45 @@ mod tests {
         assert_eq!(
             f("%.0d|%.3d|100%%", &[Value::Int(0), Value::Int(7)]),
             "|007|100%"
+        );
+    }
+
+    #[test]
+    fn hole_formats() {
+        let h = |f: &str, w| hole_format(f, w).map(|(c, _)| c);
+        assert_eq!(h("F2", Some(8)), Ok("%8.2f".into()));
+        assert_eq!(h("D3", Some(-5)), Ok("%-5.3d".into()));
+        assert_eq!(h("X", None), Ok("%X".into()));
+        assert_eq!(h("E3", None), Ok("%.3E".into()));
+        assert_eq!(h("N2", None), Ok("%'.2f".into()));
+        assert_eq!(h("F", None), Ok("%.2f".into()));
+        assert_eq!(h("g", None), Ok("%g".into()));
+        assert!(h("Q", None).unwrap_err().contains("unknown format"));
+        assert!(h("F100", None).unwrap_err().contains("0 to 99"));
+        assert_eq!(hole_format("D5", None).unwrap().1, Kind::Int);
+    }
+
+    #[test]
+    fn thousands_separators() {
+        let n = |x: i64| Value::Int(x);
+        assert_eq!(
+            f("%'d|%'d|%'d", &[n(1234567), n(-999), n(-1000)]),
+            "1,234,567|-999|-1,000"
+        );
+        assert_eq!(
+            f(
+                "%'.2f|%'12.1f|%'g",
+                &[
+                    Value::Float(1234567.891),
+                    Value::Float(-12345.0),
+                    Value::Float(1234.5)
+                ]
+            ),
+            "1,234,567.89|   -12,345.0|1,234.5"
+        );
+        assert_eq!(
+            f("%'e|%'x", &[Value::Float(12345.0), n(1234567)]),
+            "1.234500e+04|12d687"
         );
     }
 

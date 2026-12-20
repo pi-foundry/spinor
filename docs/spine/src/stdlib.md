@@ -29,8 +29,9 @@ thousands of cases.
 When the format is a string literal, the checker reads it and matches
 every conversion with its value, so `printf("%d", "x")` and a missing value
 are compile errors. A format made at run time is checked when it runs, and
-a mismatch throws an `Error`. `scanf` stores into variables, so each one
-takes `&` in front, as in C. This is the only place `&` is allowed.
+a mismatch throws an `Error`. `scanf` stores into variables. They may
+have `&` in front, as in C, so C lines paste unchanged: `scanf("%d", &n)`
+and `scanf("%d", n)` do the same. This is the only place `&` is allowed.
 
 | Function | Result |
 | --- | --- |
@@ -53,6 +54,61 @@ conversions and `%n` store into an `int`, the float conversions into a
 {{#include ../../../examples/stdio.spn}}
 ```
 
+## Strings and characters
+
+From C's `<string.h>` and `<ctype.h>`, plus seven PHP picks. Strings are
+values, so nothing changes a string in place: `strcat` and the others
+return a new one. Positions count characters, not bytes, and start at 0.
+The character tests and case changes know letters beyond ASCII, so `ñ` is
+a letter and `toupper("señor")` is `"SEÑOR"`; `isdigit` is `0` to `9` only.
+
+| Function | Result |
+| --- | --- |
+| `strlen(s)` | The number of characters. |
+| `strcmp(a, b)`, `strncmp(a, b, n)` | Below, at or above 0, as in C; `strncmp` compares the first `n` characters. |
+| `strchr(s, c)`, `strrchr(s, c)` | The position of the first or last `c`, as an `int?`: `nil` if there is none. |
+| `strstr(s, part)` | The position of `part`, or `nil`. |
+| `strcat(a, b)` | `a` followed by `b` (`a + b` does the same). |
+| `toupper(x)`, `tolower(x)` | A char or a whole string, in upper or lower case. |
+| `isdigit(c)`, `isalpha(c)`, `isalnum(c)`, `isspace(c)`, `isupper(c)`, `islower(c)` | Tests on a `char`. |
+| `substr(s, start, length)` | Part of `s`, as in PHP: a negative start counts from the end, and a negative length leaves that many characters off the end. |
+| `str_replace(search, with, s)` | Every `search` in `s` replaced by `with`. |
+| `str_repeat(s, n)` | `s` repeated `n` times. |
+| `str_pad(s, width, pad)` | Pads on the right to `width` characters; a negative width pads on the left: `str_pad("7", -3, "0")` is `"007"`. |
+| `trim(s)` | Without spaces, tabs and newlines at both ends. |
+| `explode(sep, s)`, `implode(sep, parts)` | Split a string at each `sep` into a `list string`, and join one back. |
+
+```c
+{{#include ../../../examples/strings.spn}}
+```
+
+## System and time
+
+From C's `<stdlib.h>` and `<time.h>`. Times are Unix seconds in an `int`.
+`localtime` fills the stdlib struct
+`struct Tm { int tm_sec; int tm_min; int tm_hour; int tm_mday; int tm_mon; int tm_year; int tm_wday; int tm_yday; int tm_isdst; }`,
+with C's field names and meanings (`tm_year` counts from 1900, `tm_mon`
+from 0). The time conversions call the system's C library, so they follow
+the `TZ` setting as C programs do.
+
+| Function | Result |
+| --- | --- |
+| `atoi(s)`, `atof(s)` | The number at the start of `s`, or 0, as in C. `atof` reads every form C does (`1e3`, `0x1p4`, `inf`). |
+| `strtol(s, base)` | `s` as a number in `base` (2 to 36, or 0 for C's `0x` and `0` prefixes). The whole of `s` must be a number, or it throws. |
+| `abs(n)`, `div(a, b)` | Absolute value; quotient and remainder as an `(int, int)`. |
+| `rand()`, `srand(seed)` | Numbers from 0 to 32767 from the C standard's sample generator, so a seed gives the same numbers everywhere. A run starts with seed 1. |
+| `exit(code)`, `abort()` | End the whole program now with an exit code (`abort` uses 134). No `catch` stops them. |
+| `getenv(name)` | An environment variable as a `string?`, or `nil`. |
+| `argc()`, `argv()` | The command-line arguments, the program's file first: `spine prog.spn a b` gives 3 and `["prog.spn", "a", "b"]`. |
+| `time()`, `clock()` | Seconds since 1970-01-01 UTC; processor time used in millionths of a second. |
+| `difftime(end, start)` | The seconds between two times, as a `float`. |
+| `localtime(t)`, `mktime(tm)` | Seconds to a `Tm` in the local time zone, and back. `mktime` carries over fields out of range, so day 32 of January is the 1st of February. |
+| `strftime(format, tm)` | A time as text, with C's codes: `%Y-%m-%d %H:%M:%S`, `%A`, `%B` and the rest. |
+
+```c
+{{#include ../../../examples/system.spn}}
+```
+
 ## Math
 
 From C's `<math.h>`. The functions work on floats; an `int` argument turns
@@ -72,6 +128,6 @@ gives NaN (`sqrt(-1)`), not an error.
 
 ## Coming next
 
-Strings, system and time, collection helpers, files and directories (with
-`fprintf`, `fscanf` and the other file functions), and a small TCP and HTTP
-library.
+Collection helpers, files and directories (with `fprintf`, `fscanf` and
+the other file functions), constants such as `EOF` and `RAND_MAX`, and a
+small TCP and HTTP library.

@@ -22,6 +22,7 @@
 
 pub mod ast;
 pub mod check;
+pub mod format;
 pub mod input;
 pub mod interp;
 pub mod lexer;

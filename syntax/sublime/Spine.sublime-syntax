@@ -27,7 +27,7 @@ contexts:
       scope: storage.type.spine
     - match: '\b(?:false|true|nil)\b'
       scope: constant.language.spine
-    - match: '\b(?:getchar|putchar|sprintf|append|delete|printf|sscanf|atan2|close|floor|hypot|log10|print|round|scanf|sleep|acos|asin|atan|ceil|chan|fabs|fmod|puts|recv|sqrt|cos|exp|has|len|log|pow|sin|tan)\b(?=\s*\()'
+    - match: '\b(?:str_replace|str_repeat|localtime|difftime|strftime|explode|getchar|implode|isalnum|isalpha|isdigit|islower|isspace|isupper|putchar|sprintf|str_pad|strncmp|strrchr|tolower|toupper|append|delete|getenv|mktime|printf|sscanf|strcat|strchr|strcmp|strlen|strstr|strtol|substr|abort|atan2|clock|close|floor|hypot|log10|print|round|scanf|sleep|srand|acos|argc|argv|asin|atan|atof|atoi|ceil|chan|exit|fabs|fmod|puts|rand|recv|sqrt|time|trim|abs|cos|div|exp|has|len|log|pow|sin|tan)\b(?=\s*\()'
       scope: support.function.builtin.spine
     - match: '\b(?:string|float|bool|chan|char|dict|list|int|set)\b'
       scope: storage.type.spine
@@ -56,6 +56,26 @@ contexts:
           pop: true
 
   strings:
+    - match: '\$"'
+      scope: punctuation.definition.string.begin.spine
+      push:
+        - meta_scope: string.interpolated.spine
+        - match: '\{\{|\}\}'
+          scope: constant.character.escape.spine
+        - match: '\\[ntr0\\\"'']'
+          scope: constant.character.escape.spine
+        - match: '\{'
+          scope: punctuation.section.interpolation.begin.spine
+          push:
+            - clear_scopes: 1
+            - meta_scope: meta.interpolation.spine
+            - match: '\}'
+              scope: punctuation.section.interpolation.end.spine
+              pop: true
+            - include: main
+        - match: '"'
+          scope: punctuation.definition.string.end.spine
+          pop: true
     - match: '"'
       scope: punctuation.definition.string.begin.spine
       push:

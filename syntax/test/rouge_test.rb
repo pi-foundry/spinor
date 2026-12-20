@@ -6,7 +6,7 @@ require_relative "../rouge/spine"
 examples = Dir[File.join(__dir__, "../../examples/*.spn")].sort
 bad = 0
 examples.each do |path|
-  errors = Rouge::Lexers::Spine.lex(File.read(path)).select { |tok, _| tok == Rouge::Token::Tokens::Error }
+  errors = Rouge::Lexers::Spine.lex(File.read(path, encoding: "UTF-8")).select { |tok, _| tok == Rouge::Token::Tokens::Error }
   next if errors.empty?
   bad += 1
   puts "#{File.basename(path)}: #{errors.first(5).map(&:last).inspect}"

@@ -1,13 +1,14 @@
-//! `spine [--workers N] FILE.spn`: run a Spine program.
+//! `spine [--workers N] FILE.spn [ARGS...]`: run a Spine program. The
+//! words after the file go to the program, for `argc` and `argv`.
 //!
 //! Exit codes: 0 success, 1 compile error, 2 runtime error, 3 deadlock,
-//! 64 bad usage.
+//! 64 bad usage, or the code the program gave `exit`.
 
 use std::io;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
-const USAGE: &str = "usage: spine [--workers N] FILE.spn";
+const USAGE: &str = "usage: spine [--workers N] FILE.spn [ARGS...]";
 
 fn main() -> ExitCode {
     let mut options = spine::Options::default();
@@ -27,10 +28,10 @@ fn main() -> ExitCode {
                 println!("{USAGE}");
                 return ExitCode::SUCCESS;
             }
-            _ if path.is_none() => path = Some(arg),
             _ => {
-                eprintln!("{USAGE}");
-                return ExitCode::from(64);
+                // The file, then the program's own arguments, untouched.
+                path = Some(arg);
+                break;
             }
         }
     }
@@ -45,6 +46,7 @@ fn main() -> ExitCode {
             return ExitCode::from(64);
         }
     };
+    options.args = std::iter::once(path.clone()).chain(args).collect();
     let lib = spine_stdlib::library();
     let program = match spine::compile_with(&src, &lib) {
         Ok(program) => program,
@@ -58,6 +60,8 @@ fn main() -> ExitCode {
     let out: spine::Output = Arc::new(Mutex::new(io::stdout()));
     match spine::interp::run_with(&program, &lib, out, &options) {
         Ok(()) => ExitCode::SUCCESS,
+        // C keeps the low 8 bits of an exit code, and so does the shell.
+        Err(spine::RunError::Exit { code }) => ExitCode::from(code as u8),
         Err(e) => {
             eprintln!("{path}: {e}");
             match e {

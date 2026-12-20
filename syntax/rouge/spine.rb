@@ -20,12 +20,13 @@ module Rouge
       DECLARATIONS = Set.new(%w(func struct))
       CONSTANTS = Set.new(%w(true false nil))
       TYPES = Set.new(%w(int float char bool string chan list dict set))
-      FUNCTIONS = Set.new(%w(acos append asin atan atan2 ceil chan close cos delete exp fabs floor fmod getchar has hypot len log log10 pow print printf putchar puts recv round scanf sin sleep sprintf sqrt sscanf tan))
+      FUNCTIONS = Set.new(%w(abort abs acos append argc argv asin atan atan2 atof atoi ceil chan clock close cos delete difftime div exit exp explode fabs floor fmod getchar getenv has hypot implode isalnum isalpha isdigit islower isspace isupper len localtime log log10 mktime pow print printf putchar puts rand recv round scanf sin sleep sprintf sqrt srand sscanf str_pad str_repeat str_replace strcat strchr strcmp strftime strlen strncmp strrchr strstr strtol substr tan time tolower toupper trim))
 
       state :root do
         rule %r/\s+/, Text::Whitespace
         rule %r(//.*?$), Comment::Single
         rule %r(/\*.*?\*/)m, Comment::Multiline
+        rule %r/\$"/, Str::Double, :interp
         rule %r/"/, Str::Double, :string
         rule %r/'(?:\\.|[^\\'\n])'/, Str::Char
         rule %r/\b(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*(?:\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9]+)?)\b/, Num
@@ -57,6 +58,20 @@ module Rouge
         end
         rule %r{<-|\.\.\.|&&|\|\||<<|>>|[=!<>]=|[-+*/%=!<>&|^~?]}, Operator
         rule %r/[{}\[\]();,.:]/, Punctuation
+      end
+
+      state :interp do
+        rule %r/\{\{|\}\}/, Str::Escape
+        rule %r/\\[ntr0\\\"']/, Str::Escape
+        rule %r/\{/, Str::Interpol, :hole
+        rule %r/[^\\"{}\n]+/, Str::Double
+        rule %r/"/, Str::Double, :pop!
+        rule %r/[\\}]/, Str::Double
+      end
+
+      state :hole do
+        rule %r/\}/, Str::Interpol, :pop!
+        mixin :root
       end
 
       state :string do

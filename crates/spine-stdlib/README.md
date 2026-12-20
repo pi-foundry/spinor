@@ -27,9 +27,11 @@ it. A failing function throws Spine's built-in
 `struct Error { string area; string msg; }`.
 
 Areas so far: input and output (`<stdio.h>` without files: C-compatible
-`printf` and `scanf`, `sprintf`, `sscanf`, `getchar`, `putchar`, `puts`)
-and math (`<math.h>`). More are on the way: strings, system and time,
-collections, files and directories, and a small TCP and HTTP library.
+`printf` and `scanf`, `sprintf`, `sscanf`, `getchar`, `putchar`, `puts`),
+strings and characters (`<string.h>`, `<ctype.h>` and seven PHP helpers),
+math (`<math.h>`), and system and time (`<stdlib.h>` and `<time.h>`). More
+are on the way: collections, files and directories, and a small TCP and
+HTTP library.
 
 ## License
 

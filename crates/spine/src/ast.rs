@@ -272,12 +272,28 @@ impl fmt::Display for BinaryOp {
     }
 }
 
+/// A piece of a `$"..."` string.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InterpExpr {
+    Text(String),
+    Hole {
+        expr: Expr,
+        /// Right-aligned to this many characters; negative: left-aligned.
+        width: Option<i64>,
+        /// The C# format as written (`F2`), and the printf format it
+        /// became (`%.2f`), which includes the width.
+        format: Option<(String, String)>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Int(i64, Pos),
     Float(f64, Pos),
     Char(char, Pos),
     Str(Arc<str>, Pos),
+    /// `$"Hi {name}"`: text and holes, joined into a string.
+    Interp(Vec<InterpExpr>, Pos),
     Bool(bool, Pos),
     Nil(Pos),
     Var {
@@ -380,6 +396,7 @@ impl Expr {
             | Expr::Float(_, pos)
             | Expr::Char(_, pos)
             | Expr::Str(_, pos)
+            | Expr::Interp(_, pos)
             | Expr::Bool(_, pos)
             | Expr::Nil(pos) => *pos,
         }

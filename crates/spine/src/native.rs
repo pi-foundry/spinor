@@ -19,8 +19,9 @@
 //! assert!(program.is_ok());
 //! ```
 
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::ast::{Program, Type};
 use crate::input::Input;
@@ -52,7 +53,15 @@ pub struct Ctx<'a> {
     /// Values to store into the variables passed as `&` arguments, by
     /// argument position.
     pub(crate) outs: Vec<Option<Value>>,
+    pub(crate) args: &'a [String],
+    pub(crate) state: &'a State,
 }
+
+/// Per-run state of stdlib functions, one value per Rust type.
+pub(crate) type State = Mutex<HashMap<TypeId, Box<dyn Any + Send>>>;
+
+/// The panic payload that `Ctx::exit` sends up to `run_with`.
+pub(crate) struct ExitRequest(pub(crate) i32);
 
 impl Ctx<'_> {
     /// Where `print` writes (standard output, or a test's buffer).
@@ -72,6 +81,31 @@ impl Ctx<'_> {
         if let Some(slot) = self.outs.get_mut(index) {
             *slot = Some(value);
         }
+    }
+
+    /// The program's command-line arguments, its own name first (C's
+    /// `argv`).
+    pub fn args(&self) -> &[String] {
+        self.args
+    }
+
+    /// Run `f` on this run's value of type `T` (made with `Default` on
+    /// first use), such as the seed of `rand`. Each run has its own, and
+    /// all spins of a run share it.
+    pub fn with_state<T: Default + Send + 'static, R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let value = state
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Box::new(T::default()));
+        f(value
+            .downcast_mut::<T>()
+            .expect("state is keyed by its type"))
+    }
+
+    /// End the whole program now with an exit code, as C's `exit` does.
+    /// No `catch` can stop it; `run_with` returns [`crate::RunError::Exit`].
+    pub fn exit(&self, code: i32) -> ! {
+        std::panic::resume_unwind(Box::new(ExitRequest(code)))
     }
 
     /// A value of a struct from the prelude, with its fields in order.
@@ -107,7 +141,8 @@ pub struct Signature {
     pub params: Vec<Type>,
     pub variadic: Option<Type>,
     /// `...&any`: the `...` arguments are variables the function stores
-    /// into (as `scanf` does). A call may write `&x` or plain `x`.
+    /// into (as `scanf` does). A call may write `&x` or plain `x`, so C
+    /// lines paste unchanged.
     pub variadic_out: bool,
     pub ret: Option<Type>,
 }

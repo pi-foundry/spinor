@@ -1,0 +1,80 @@
+// Strings from C's <string.h> and <ctype.h>, a few PHP helpers, and
+// C#-style $"..." strings. Strings are values: every function returns a
+// new one. Positions count characters and start at 0; none found is nil.
+
+// A palindrome reads the same both ways, ignoring case, spaces and marks.
+func is_palindrome(s string) bool {
+    string letters = "";
+    for (char c in tolower(s)) {
+        if (isalnum(c)) {
+            letters = strcat(letters, (string) c);
+        }
+    }
+    int n = strlen(letters);
+    for (int i = 0; i < n / 2; i = i + 1) {
+        if (substr(letters, i, 1) != substr(letters, n - 1 - i, 1)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+func main() {
+    string line = "  The quick brown fox jumps over the lazy dog  ";
+    string text = trim(line);
+    print($"[{text}] has {strlen(text)} characters");
+    print(toupper(text));
+
+    // Words, and the longest one.
+    list string words = explode(" ", text);
+    string longest = "";
+    for (string w in words) {
+        if (strlen(w) > strlen(longest)) {
+            longest = w;
+        }
+    }
+    print($"{len(words)} words, the longest is {longest}");
+    print(implode("-", words));
+
+    // Searching: each gives a position or nil.
+    int? fox = strstr(text, "fox");
+    print("fox at", fox, "| first o at", strchr(text, 'o'), "| last o at", strrchr(text, 'o'));
+    print("cat at", strstr(text, "cat"));
+
+    // Comparing, as C does: below, at or above 0.
+    print(strcmp("apple", "banana") < 0, strcmp("pear", "pear"), strncmp("spine", "spinor", 4));
+
+    // Pieces and padding.
+    print(substr(text, 4, 5), substr(text, -3, 3), substr(text, 0, -4));
+    print(str_replace("dog", "cat", text));
+    print(str_repeat("=-", 10));
+    print("[" + str_pad("left", 8, ".") + "] [" + str_pad("right", -8, ".") + "]");
+
+    // Characters.
+    int digits = 0;
+    int spaces = 0;
+    int upper = 0;
+    for (char c in "Año 2026: Spine Ñandú!") {
+        if (isdigit(c)) {
+            digits = digits + 1;
+        } else if (isspace(c)) {
+            spaces = spaces + 1;
+        } else if (isupper(c)) {
+            upper = upper + 1;
+        }
+    }
+    print(digits, "digits,", spaces, "spaces,", upper, "capitals");
+
+    for (string s in ["Never odd or even", "Was it a car or a cat I saw?", "Spine"]) {
+        print($"{s,-32} {is_palindrome(s)}");
+    }
+
+    // $"..." strings: {expr}, {expr,width} and {expr:format}, as in C#.
+    string name = "Ana";
+    float total = 1234567.891;
+    int n = 42;
+    print($"Hi {name}! {{braces}} stay");
+    print($"[{n,6}] [{n,-6}] [{n:D5}] [{n:X}] [{n:x4}]");
+    print($"{total:F2} | {total:N2} | {total:E3} | {total,14:F1} |");
+    return;
+}

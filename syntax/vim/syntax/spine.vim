@@ -15,13 +15,16 @@ syn keyword spineNil nil
 syn keyword spineTodo contained TODO FIXME XXX NOTE
 
 syn match spineFunction "\<[a-z_][A-Za-z0-9_]*\ze\s*("
-syn match spineBuiltin "\<\(acos\|append\|asin\|atan\|atan2\|ceil\|chan\|close\|cos\|delete\|exp\|fabs\|floor\|fmod\|getchar\|has\|hypot\|len\|log\|log10\|pow\|print\|printf\|putchar\|puts\|recv\|round\|scanf\|sin\|sleep\|sprintf\|sqrt\|sscanf\|tan\)\ze\s*("
+syn match spineBuiltin "\<\(abort\|abs\|acos\|append\|argc\|argv\|asin\|atan\|atan2\|atof\|atoi\|ceil\|chan\|clock\|close\|cos\|delete\|difftime\|div\|exit\|exp\|explode\|fabs\|floor\|fmod\|getchar\|getenv\|has\|hypot\|implode\|isalnum\|isalpha\|isdigit\|islower\|isspace\|isupper\|len\|localtime\|log\|log10\|mktime\|pow\|print\|printf\|putchar\|puts\|rand\|recv\|round\|scanf\|sin\|sleep\|sprintf\|sqrt\|srand\|sscanf\|str_pad\|str_repeat\|str_replace\|strcat\|strchr\|strcmp\|strftime\|strlen\|strncmp\|strrchr\|strstr\|strtol\|substr\|tan\|time\|tolower\|toupper\|trim\)\ze\s*("
 syn match spineStruct "\<[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*\>"
 syn match spineConstant "\<[A-Z][A-Z0-9_]\+\>"
 syn match spineNumber "\<\(0[xX][0-9a-fA-F_]\+\|[0-9][0-9_]*\(\.[0-9][0-9_]*\)\=\([eE][+-]\=[0-9]\+\)\=\)\>"
 syn match spineOperator "<-\|\.\.\."
 syn match spineEscape contained "\\[ntr0\\\"']"
 syn region spineString start=+"+ skip=+\\\\\|\\"+ end=+"+ end=+$+ contains=spineEscape
+syn region spineInterp start=+\$"+ skip=+\\\\\|\\"+ end=+"+ end=+$+ contains=spineEscape,spineHole,spineBraces
+syn region spineHole contained matchgroup=spineDelimiter start=+{+ end=+}+ contains=TOP
+syn match spineBraces contained "{{\|}}"
 syn match spineChar "'\(\\.\|[^\\']\)'"
 syn match spineLineComment "//.*$" contains=spineTodo,@Spell
 syn region spineBlockComment start="/\*" end="\*/" contains=spineTodo,@Spell
@@ -41,6 +44,9 @@ hi def link spineNumber Number
 hi def link spineOperator Operator
 hi def link spineEscape SpecialChar
 hi def link spineString String
+hi def link spineInterp String
+hi def link spineBraces SpecialChar
+hi def link spineDelimiter Delimiter
 hi def link spineChar Character
 hi def link spineLineComment Comment
 hi def link spineBlockComment Comment

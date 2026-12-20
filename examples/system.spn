@@ -1,0 +1,42 @@
+// From C's <stdlib.h> and <time.h>: numbers from text, rand, and times.
+// Times are Unix seconds in an int; localtime fills the struct Tm.
+// (The golden tests run in UTC, so the dates below print the same everywhere.)
+
+func main() {
+    // Numbers from text: atoi and atof stop at the first character that
+    // does not fit; strtol needs the whole text to be a number.
+    print(atoi("42"), atoi("  -17 apples"), atoi("none"), atof("2.5e3 m"), atof("0x1p-2"));
+    print(strtol("ff", 16), strtol("0x1F", 0), strtol("777", 8), strtol("-101", 2));
+    try {
+        strtol("12abc", 10);
+    } catch (Error e) {
+        print("caught:", e.msg);
+    }
+    int q, int r = div(17, 5);
+    print("17 / 5 =", q, "remainder", r, "| abs:", abs(-8));
+
+    // rand: the same seed gives the same numbers, from 0 to 32767.
+    srand(2026);
+    list int rolls;
+    for (int i = 0; i < 10; i = i + 1) {
+        rolls = append(rolls, rand() % 6 + 1);
+    }
+    print("dice:", rolls);
+
+    // The command line: the program's name comes first.
+    print(argc(), "argument(s):", argv());
+    print("NO_SUCH_SETTING is", getenv("NO_SUCH_SETTING"));
+
+    // Times: a fixed moment, split into fields and back.
+    int t = 1798761600;
+    Tm tm = localtime(t);
+    print(strftime("%Y-%m-%d %H:%M:%S, a %A in %B", tm));
+    print($"day {tm.tm_yday + 1} of {tm.tm_year + 1900}, month {tm.tm_mon + 1}");
+    tm.tm_mday = tm.tm_mday + 100;
+    int later = mktime(tm);
+    print(strftime("100 days later: %Y-%m-%d (%a)", localtime(later)), difftime(later, t) / 86400);
+
+    // The current time and the processor clock change on every run.
+    print(time() > 1700000000, clock() >= 0);
+    return;
+}

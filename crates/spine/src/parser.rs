@@ -43,7 +43,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::ast::*;
-use crate::lexer::{LexError, Pos, Tok, Token, lex};
+use crate::lexer::{InterpPart, LexError, Pos, Tok, Token, lex};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParseError {
@@ -841,6 +841,44 @@ impl Parser {
         }
     }
 
+    /// A `$"..."` string: each hole's tokens are parsed as an expression.
+    fn interp(&mut self, parts: Vec<InterpPart>, pos: Pos) -> PResult<Expr> {
+        let mut out = Vec::new();
+        for part in parts {
+            match part {
+                InterpPart::Text(text) => out.push(InterpExpr::Text(text)),
+                InterpPart::Hole {
+                    tokens,
+                    width,
+                    format,
+                    pos: hole_pos,
+                } => {
+                    let mut sub = Parser { tokens, i: 0 };
+                    let expr = sub.expr()?;
+                    if sub.peek() != &Tok::Eof {
+                        return Err(sub.error(
+                            "expected `}`, `,` or `:` after the expression in `{...}`".into(),
+                        ));
+                    }
+                    let format = match format {
+                        None => None,
+                        Some(f) => {
+                            let (c, _) = crate::format::hole_format(&f, width)
+                                .map_err(|msg| ParseError { msg, pos: hole_pos })?;
+                            Some((f, c))
+                        }
+                    };
+                    out.push(InterpExpr::Hole {
+                        expr,
+                        width,
+                        format,
+                    });
+                }
+            }
+        }
+        Ok(Expr::Interp(out, pos))
+    }
+
     fn primary(&mut self) -> PResult<Expr> {
         let pos = self.pos();
         let expr = match self.peek().clone() {
@@ -848,6 +886,10 @@ impl Parser {
             Tok::Float(x) => Expr::Float(x, pos),
             Tok::Char(c) => Expr::Char(c, pos),
             Tok::Str(s) => Expr::Str(Arc::from(s.as_str()), pos),
+            Tok::Interp(parts) => {
+                self.advance();
+                return self.interp(parts, pos);
+            }
             Tok::True => Expr::Bool(true, pos),
             Tok::Nil => Expr::Nil(pos),
             Tok::False => Expr::Bool(false, pos),

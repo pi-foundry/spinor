@@ -8,6 +8,21 @@ Prism.languages.spine = {
     { pattern: /\/\*[\s\S]*?\*\//, greedy: true },
     { pattern: /\/\/.*/, greedy: true }
   ],
+  'interpolation-string': {
+    pattern: /\$"(?:\{\{|\}\}|\{[^{}"\r\n]*(?:"(?:\\.|[^\\"\r\n])*"[^{}"\r\n]*)*\}|\\.|[^\\"{}\r\n])*"/,
+    greedy: true,
+    inside: {
+      interpolation: {
+        pattern: /((?:^|[^{])(?:\{\{)*)\{(?!\{)(?:[^{}"]|"(?:\\.|[^\\"])*")*\}/,
+        lookbehind: true,
+        inside: {
+          punctuation: /^\{|\}$/,
+          expression: { pattern: /[\s\S]+/, inside: null }
+        }
+      },
+      string: /[\s\S]+/
+    }
+  },
   string: [
     { pattern: /"(?:\\.|[^\\"\r\n])*"/, greedy: true },
     { pattern: /'(?:\\.|[^\\'\n])'/, greedy: true }
@@ -17,7 +32,7 @@ Prism.languages.spine = {
   'builtin-type': { pattern: /\b(?:string|float|bool|chan|char|dict|list|int|set)\b/, alias: 'keyword' },
   boolean: /\b(?:true|false)\b/,
   nil: { pattern: /\bnil\b/, alias: 'constant' },
-  builtin: /\b(?:getchar|putchar|sprintf|append|delete|printf|sscanf|atan2|close|floor|hypot|log10|print|round|scanf|sleep|acos|asin|atan|ceil|chan|fabs|fmod|puts|recv|sqrt|cos|exp|has|len|log|pow|sin|tan)\b(?=\s*\()/,
+  builtin: /\b(?:str_replace|str_repeat|localtime|difftime|strftime|explode|getchar|implode|isalnum|isalpha|isdigit|islower|isspace|isupper|putchar|sprintf|str_pad|strncmp|strrchr|tolower|toupper|append|delete|getenv|mktime|printf|sscanf|strcat|strchr|strcmp|strlen|strstr|strtol|substr|abort|atan2|clock|close|floor|hypot|log10|print|round|scanf|sleep|srand|acos|argc|argv|asin|atan|atof|atoi|ceil|chan|exit|fabs|fmod|puts|rand|recv|sqrt|time|trim|abs|cos|div|exp|has|len|log|pow|sin|tan)\b(?=\s*\()/,
   constant: /\b[A-Z][A-Z0-9_]+\b/,
   'class-name': /\b[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*\b/,
   'function-call': { pattern: /\b[a-z_][A-Za-z0-9_]*(?=\s*\()/, alias: 'function' },
@@ -25,4 +40,6 @@ Prism.languages.spine = {
   operator: /<-|\.\.\.|&&|\|\||<<|>>|[=!<>]=|[-+*\/%=!<>&|^~?]/,
   punctuation: /[{}[\];(),.:]/
 };
+Prism.languages.spine['interpolation-string'].inside.interpolation.inside.expression.inside =
+  Prism.languages.spine;
 Prism.languages.spn = Prism.languages.spine;

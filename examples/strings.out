@@ -1,0 +1,18 @@
+[The quick brown fox jumps over the lazy dog] has 43 characters
+THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG
+9 words, the longest is quick
+The-quick-brown-fox-jumps-over-the-lazy-dog
+fox at 16 | first o at 12 | last o at 41
+cat at nil
+true 0 0
+quick dog The quick brown fox jumps over the lazy
+The quick brown fox jumps over the lazy cat
+=-=-=-=-=-=-=-=-=-=-
+[left....] [...right]
+4 digits, 3 spaces, 3 capitals
+Never odd or even                true
+Was it a car or a cat I saw?     true
+Spine                            false
+Hi Ana! {braces} stay
+[    42] [42    ] [00042] [2A] [002a]
+1234567.89 | 1,234,567.89 | 1.235E+06 |      1234567.9 |

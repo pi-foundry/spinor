@@ -29,10 +29,12 @@ func main() {
 ```sh
 spine hello.spn                  # one worker thread per CPU
 spine --workers 1 hello.spn      # one thread: a fixed, repeatable order
+spine hello.spn Ana 42           # words after the file go to argc() and argv()
 ```
 
 Exit codes: `0` success, `1` syntax or type error, `2` runtime error,
-`3` deadlock, `64` bad command line. Compile errors print as
+`3` deadlock, `64` bad command line, or the code the program passed to
+`exit`. Compile errors print as
 `FILE.spn:LINE:COL: message`, and runtime errors as
 `FILE.spn: runtime error at LINE:COL: message`.
 

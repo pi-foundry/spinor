@@ -23,7 +23,5 @@ path = "src/lib.rs"
 
 [dependencies]
 spine-lang = { path = "../spine", version = "0.1.0" }
-
-[dev-dependencies]
-# The printf tests compare with the C library's own snprintf.
+# atof, clock and the time conversions call the C library, as C does.
 libc = "0.2"

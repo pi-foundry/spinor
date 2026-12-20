@@ -29,7 +29,7 @@
 (defconst spine-keywords '("if" "else" "while" "for" "in" "break" "continue" "return" "try" "catch" "throw" "func" "struct" "spin" "yield"))
 (defconst spine-types '("int" "float" "char" "bool" "string" "chan" "list" "dict" "set"))
 (defconst spine-constants '("true" "false" "nil"))
-(defconst spine-functions '("acos" "append" "asin" "atan" "atan2" "ceil" "chan" "close" "cos" "delete" "exp" "fabs" "floor" "fmod" "getchar" "has" "hypot" "len" "log" "log10" "pow" "print" "printf" "putchar" "puts" "recv" "round" "scanf" "sin" "sleep" "sprintf" "sqrt" "sscanf" "tan"))
+(defconst spine-functions '("abort" "abs" "acos" "append" "argc" "argv" "asin" "atan" "atan2" "atof" "atoi" "ceil" "chan" "clock" "close" "cos" "delete" "difftime" "div" "exit" "exp" "explode" "fabs" "floor" "fmod" "getchar" "getenv" "has" "hypot" "implode" "isalnum" "isalpha" "isdigit" "islower" "isspace" "isupper" "len" "localtime" "log" "log10" "mktime" "pow" "print" "printf" "putchar" "puts" "rand" "recv" "round" "scanf" "sin" "sleep" "sprintf" "sqrt" "srand" "sscanf" "str_pad" "str_repeat" "str_replace" "strcat" "strchr" "strcmp" "strftime" "strlen" "strncmp" "strrchr" "strstr" "strtol" "substr" "tan" "time" "tolower" "toupper" "trim"))
 
 (defconst spine-font-lock-keywords
   `(("\\_<func\\s-+\\([a-z_][A-Za-z0-9_]*\\)" 1 font-lock-function-name-face)
