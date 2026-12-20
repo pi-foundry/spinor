@@ -1,0 +1,9 @@
+round 1: the agent puts out tobacco and paper; the smoker with matches smokes
+round 2: the agent puts out paper and matches; the smoker with tobacco smokes
+round 3: the agent puts out paper and matches; the smoker with tobacco smokes
+round 4: the agent puts out paper and matches; the smoker with tobacco smokes
+round 5: the agent puts out tobacco and paper; the smoker with matches smokes
+round 6: the agent puts out matches and tobacco; the smoker with paper smokes
+the smoker with tobacco smoked 3 cigarettes
+the smoker with paper   smoked 1 cigarette
+the smoker with matches smoked 2 cigarettes

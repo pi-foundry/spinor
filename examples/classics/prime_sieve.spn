@@ -1,0 +1,69 @@
+// The concurrent prime sieve: a pipeline of filters
+//
+// History. Tony Hoare's paper "Communicating Sequential Processes"
+// (Communications of the ACM 21(8), August 1978) has, in section 6.1,
+// "Prime Numbers: The Sieve of Eratosthenes": a chain of processes, each
+// holding one prime and passing on only the numbers it does not divide.
+// Hoare credits it in one line, "This beautiful solution was contributed
+// by David Giles.", and the section cites M.D. McIlroy's 1968 Bell Laboratories
+// report "Coroutines".
+//
+// How it works. A generator sends 2, 3, 4, 5, ... down a channel. The first
+// number to arrive at the end of the chain is always prime. Keep it, then
+// add a new filter to the end of the chain that drops its multiples. Every
+// prime found adds one more spin. When the generator reaches its limit it
+// closes its channel, and each filter closes its own in turn, so the whole
+// chain winds down by itself.
+//
+// What it teaches, and a correction. The program shows how a computation
+// can be a shape made of processes rather than a loop: each filter knows
+// one fact (its prime) and nothing else, and the primes come out of how
+// the filters are connected. But Melissa O'Neill pointed out in "The
+// Genuine Sieve of Eratosthenes" (Journal of Functional Programming, published online in 2008)
+// that this is not really Eratosthenes' method. Eratosthenes crosses out
+// the multiples of each prime directly; these filters test every number
+// for divisibility by every prime found so far, which is trial division,
+// and much slower. The same is true of David Turner's well-known 1975
+// functional "sieve". A beautiful program and a fast one are not always
+// the same program, and the name of an algorithm can stick to the wrong
+// thing for decades. See eratosthenes.spn for the real sieve.
+
+int LIMIT = 100;
+
+// Send 2, 3, 4, ... up to LIMIT, then close the channel.
+func generate(out chan int) {
+    for (int n = 2; n <= LIMIT; n = n + 1) {
+        out <- n;
+    }
+    close(out);
+    return;
+}
+
+// Copy what arrives on `source` to `out`, dropping the multiples of
+// `prime`; close `out` when `source` closes.
+func filter(source chan int, out chan int, prime int) {
+    int n = 0;
+    while (recv(source, n)) {
+        if (n % prime != 0) {
+            out <- n;
+        }
+    }
+    close(out);
+    return;
+}
+
+func main() {
+    chan int numbers = chan(0);
+    spin generate(numbers);
+    list int primes;
+    int prime = 0;
+    while (recv(numbers, prime)) {     // the first number out is always prime
+        primes = append(primes, prime);
+        chan int next = chan(0);
+        spin filter(numbers, next, prime);
+        numbers = next;
+    }
+    print($"the {len(primes)} primes up to {LIMIT}, from a chain of {len(primes)} filter spins:");
+    print(primes);
+    return;
+}

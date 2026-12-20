@@ -5,7 +5,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 rtp="$here/../vim"
 out=$(mktemp)
-for f in "$here"/../../examples/*.spn; do
+for f in "$here"/../../examples/*.spn "$here"/../../examples/*/*.spn; do
     vim -Nu NONE -i NONE -es \
         -c "set rtp^=$rtp" -c 'filetype plugin on' -c 'syntax on' \
         -c "edit $f" \

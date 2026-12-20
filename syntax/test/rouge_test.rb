@@ -3,7 +3,7 @@
 require "rouge"
 require_relative "../rouge/spine"
 
-examples = Dir[File.join(__dir__, "../../examples/*.spn")].sort
+examples = Dir[File.join(__dir__, "../../examples/**/*.spn")].sort
 bad = 0
 examples.each do |path|
   errors = Rouge::Lexers::Spine.lex(File.read(path, encoding: "UTF-8")).select { |tok, _| tok == Rouge::Token::Tokens::Error }

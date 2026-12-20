@@ -1,0 +1,18 @@
+customer 4 sits down (1 of 3 chairs taken)
+  barber cuts the hair of customer 4
+customer 1 sits down (1 of 3 chairs taken)
+customer 2 sits down (2 of 3 chairs taken)
+customer 3 sits down (3 of 3 chairs taken)
+customer 8 finds every chair taken and leaves
+  barber cuts the hair of customer 1
+customer 5 sits down (3 of 3 chairs taken)
+customer 6 finds every chair taken and leaves
+customer 7 finds every chair taken and leaves
+customer 10 finds every chair taken and leaves
+  barber cuts the hair of customer 2
+customer 9 sits down (3 of 3 chairs taken)
+  barber cuts the hair of customer 3
+  barber cuts the hair of customer 5
+  barber cuts the hair of customer 9
+6 customers served, 4 turned away
+everyone who sat down got a haircut: true

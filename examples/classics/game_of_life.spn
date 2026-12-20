@@ -1,0 +1,106 @@
+// Conway's Game of Life
+//
+// History. The mathematician John Horton Conway designed this "game", and
+// most people learned of it from Martin Gardner's column
+// "Mathematical Games: The fantastic combinations of John Conway's new
+// solitaire game 'life'", Scientific American 223, October 1970, pages
+// 120-123. The rules, as Gardner put them: a counter with two or three
+// neighbours survives; one with four or more dies from overpopulation, and
+// one with one neighbour or none dies from isolation; an empty cell with
+// exactly three neighbours is a birth cell. All births and deaths happen at
+// the same moment. Gardner's column already showed the glider, a shape of
+// five cells that moves one cell diagonally every four generations.
+//
+// What it teaches. Life is the standard example of emergence: three local
+// rules, no plan, and yet shapes that move, oscillate, and (as was shown
+// later) even compute anything a computer can. It is also a lesson in the
+// limits of prediction. For many starting patterns there is no shortcut:
+// the only way to know what happens is to run it, generation after
+// generation. Explanation and prediction come apart, which is a deep
+// question in the philosophy of science, here on a sheet of squared paper.
+//
+// Spine version. "All births and deaths happen at the same moment" makes
+// each generation a pure function of the one before, so its rows can be
+// computed in parallel: one spin per row reads the old grid (its own copy,
+// since values are copied) and sends back its new row. Main waits for all
+// the rows before starting the next generation. This "compute, then wait
+// for everyone" rhythm is the barrier of parallel computing.
+
+int ROWS = 8;
+int COLS = 10;
+int GENERATIONS = 4;
+
+func cell(grid list string, r int, c int) int {
+    // The edges wrap around, so the board is a torus.
+    string row = grid[(r + ROWS) % ROWS];
+    if (row[(c + COLS) % COLS] == '#') {
+        return 1;
+    }
+    return 0;
+}
+
+// The next state of row `r`, sent back with its number.
+func next_row(grid list string, r int, out chan (int, string)) {
+    string row = "";
+    for (int c = 0; c < COLS; c = c + 1) {
+        int n = 0;
+        for (int dr = -1; dr <= 1; dr = dr + 1) {
+            for (int dc = -1; dc <= 1; dc = dc + 1) {
+                if (dr != 0 || dc != 0) {
+                    n = n + cell(grid, r + dr, c + dc);
+                }
+            }
+        }
+        bool alive = cell(grid, r, c) == 1;
+        if (n == 3 || (alive && n == 2)) {
+            row = row + "#";
+        } else {
+            row = row + ".";
+        }
+    }
+    out <- (r, row);
+    return;
+}
+
+func step(grid list string) list string {
+    chan (int, string) out = chan(ROWS);
+    for (int r = 0; r < ROWS; r = r + 1) {
+        spin next_row(grid, r, out);
+    }
+    list string next = grid;
+    for (int i = 0; i < ROWS; i = i + 1) {   // the barrier: wait for every row
+        (int, string) row = <-out;
+        next[row.0] = row.1;
+    }
+    return next;
+}
+
+func show(title string, grid list string) {
+    print(title);
+    for (string row in grid) {
+        print("  " + row);
+    }
+    return;
+}
+
+func main() {
+    // A glider (top left) and a blinker (right), which flips every generation.
+    list string grid = [
+        ".#........",
+        "..#.......",
+        "###.......",
+        "..........",
+        "......###.",
+        "..........",
+        "..........",
+        ".........."
+    ];
+    show("generation 0", grid);
+    for (int g = 1; g <= GENERATIONS; g = g + 1) {
+        grid = step(grid);
+        show($"generation {g}", grid);
+    }
+    print("after 4 generations the glider has moved one cell down and one to the right,");
+    print("and the blinker is back where it started.");
+    return;
+}

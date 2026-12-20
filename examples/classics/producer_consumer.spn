@@ -1,0 +1,129 @@
+// Producers and consumers: the bounded buffer
+//
+// History. Edsger W. Dijkstra posed this problem in his 1965 notes
+// "Cooperating sequential processes" (EWD123), the text that also
+// introduced the semaphore and its two operations, P and V (section 3.2).
+// Section 4.3, "The Bounded Buffer", couples a producer and a consumer
+// "via a buffer of finite size, say N portions". He returned to many
+// producers and consumers in "Information Streams Sharing a Finite Buffer"
+// (EWD329, 1972).
+//
+// Dijkstra's solution, in his terms: a shared buffer of N slots and three
+// semaphores. "full" counts the filled slots, "empty" counts the free ones,
+// and "mutex" keeps two processes from touching the buffer at once.
+//
+//     producer: P(empty); P(mutex); put item;  V(mutex); V(full)
+//     consumer: P(full);  P(mutex); take item; V(mutex); V(empty)
+//
+// What it teaches. Two kinds of waiting are hiding in one data structure:
+// waiting for room (the producer is too fast) and waiting for data (the
+// consumer is too fast). The semaphores make each kind of waiting
+// explicit, and the order of the P operations matters: swap them in the
+// producer and a full buffer deadlocks.
+//
+// Spine version. Spine, like Go, has no shared memory: spins share only
+// channels. A buffered channel of capacity N is exactly Dijkstra's bounded
+// buffer with all three semaphores built in. A send waits while the buffer
+// is full (P(empty)), a receive waits while it is empty (P(full)), and the
+// channel keeps its own lock (mutex). Go's documentation turns this into a
+// slogan: "Do not communicate by sharing memory; instead, share memory by
+// communicating." The 1965 problem becomes one line, `chan int buffer =
+// chan(N);`, and what is left to think about is who closes the channel.
+//
+// For comparison, the end of this file builds Dijkstra's semaphore itself
+// from a channel, and uses it to limit how many consumers work at once.
+
+int SLOTS = 3;
+int PRODUCERS = 3;
+int ITEMS_EACH = 4;
+int CONSUMERS = 2;
+
+// A counting semaphore: tokens in a buffered channel. p takes a token
+// (waiting if there is none), and v puts one back. (Spine keeps capital
+// letters for struct names, so Dijkstra's P and V are written p and v.)
+struct Semaphore {
+    chan bool tokens;
+}
+
+func semaphore(n int, max int) Semaphore {
+    chan bool tokens = chan(max);
+    for (int i = 0; i < n; i = i + 1) {
+        tokens <- true;
+    }
+    return Semaphore{tokens: tokens};
+}
+
+func p(s Semaphore) {
+    <-s.tokens;
+    return;
+}
+
+func v(s Semaphore) {
+    s.tokens <- true;
+    return;
+}
+
+func producer(id int, buffer chan int, wg WaitGroup) {
+    for (int i = 1; i <= ITEMS_EACH; i = i + 1) {
+        buffer <- id * 100 + i;     // waits while all SLOTS are full
+    }
+    wg_done(wg);
+    return;
+}
+
+// Consumers report how many items they took and their total. The
+// semaphore `busy` lets only one consumer handle an item at a time, as
+// Dijkstra's mutex would.
+func consumer(id int, buffer chan int, busy Semaphore, results chan (int, int, int)) {
+    int count = 0;
+    int total = 0;
+    int item = 0;
+    while (recv(buffer, item)) {    // false once the buffer is closed and empty
+        p(busy);
+        count = count + 1;
+        total = total + item;
+        v(busy);
+        yield;
+    }
+    results <- (id, count, total);
+    return;
+}
+
+func main() {
+    chan int buffer = chan(SLOTS);
+    WaitGroup producers = wg_new();
+    for (int id = 1; id <= PRODUCERS; id = id + 1) {
+        wg_add(producers, 1);
+        spin producer(id, buffer, producers);
+    }
+    Semaphore busy = semaphore(1, 1);
+    chan (int, int, int) results = chan(CONSUMERS);
+    for (int id = 1; id <= CONSUMERS; id = id + 1) {
+        spin consumer(id, buffer, busy, results);
+    }
+
+    // Close the buffer once every producer is done: the consumers then
+    // drain what is left and stop. Closing is the producers' side's job,
+    // as in Go.
+    wg_wait(producers);
+    close(buffer);
+
+    int items = 0;
+    int sum = 0;
+    for (int i = 0; i < CONSUMERS; i = i + 1) {
+        (int, int, int) r = <-results;
+        items = items + r.1;
+        sum = sum + r.2;
+    }
+    // Every item went through exactly once.
+    int expected = 0;
+    for (int id = 1; id <= PRODUCERS; id = id + 1) {
+        for (int i = 1; i <= ITEMS_EACH; i = i + 1) {
+            expected = expected + id * 100 + i;
+        }
+    }
+    print($"{PRODUCERS} producers made {PRODUCERS * ITEMS_EACH} items through a buffer of {SLOTS} slots");
+    print($"{CONSUMERS} consumers took {items} items, total {sum} (expected {expected})");
+    print("nothing lost, nothing taken twice:", items == PRODUCERS * ITEMS_EACH && sum == expected);
+    return;
+}

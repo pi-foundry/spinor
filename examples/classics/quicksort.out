@@ -1,0 +1,5 @@
+before: [31, 4, 15, 92, 65, 35, 89, 79, 32, 38, 46, 26, 43]
+after:  [4, 15, 26, 31, 32, 35, 38, 43, 46, 65, 79, 89, 92]
+2000 random numbers: sorted true, same as sort() true
+the parallel version agrees: true
+smallest five: [0, 2, 4, 4, 6] largest five: [9963, 9963, 9977, 9988, 9994]

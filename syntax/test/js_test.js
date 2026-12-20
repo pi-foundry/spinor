@@ -9,7 +9,10 @@ const assert = require('assert');
 
 const syntax = path.join(__dirname, '..');
 const examplesDir = path.join(syntax, '..', 'examples');
-const examples = fs.readdirSync(examplesDir).filter((f) => f.endsWith('.spn')).sort();
+const examples = fs
+  .readdirSync(examplesDir, { recursive: true })
+  .filter((f) => f.endsWith('.spn'))
+  .sort();
 const read = (f) => fs.readFileSync(path.join(examplesDir, f), 'utf8');
 const sample = 'func main() {\n    chan int c = chan(0);\n    spin worker(c, M_PI);\n    print(len("a\\n"), nil);\n    return;\n}\n';
 

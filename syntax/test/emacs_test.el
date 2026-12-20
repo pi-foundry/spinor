@@ -12,7 +12,7 @@
         (byte-compile-dest-file-function (lambda (_) (make-temp-file "spine-mode" nil ".elc"))))
     (unless (byte-compile-file (expand-file-name "syntax/emacs/spine-mode.el" root))
       (error "spine-mode.el does not byte-compile cleanly")))
-  (dolist (file (directory-files (expand-file-name "examples" root) t "\\.spn\\'"))
+  (dolist (file (directory-files-recursively (expand-file-name "examples" root) "\\.spn\\'"))
     (with-temp-buffer
       (insert-file-contents file)
       (setq buffer-file-name file)

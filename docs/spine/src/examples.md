@@ -30,3 +30,16 @@ saved copy next to it.
 | `sync.spn` | `WaitGroup` and `Mutex`. |
 | `constants.spn` | Top-level constants, local ones, and the stdlib's (`EOF`, `M_PI`, `stdout`). |
 | `files.spn` | Files and folders: `fopen`, `fprintf`, `fscanf`, `fgets` and PHP's file functions. |
+
+## Classics
+
+The [`examples/classics/`](https://github.com/pi-foundry/spinor/tree/wip/examples/classics)
+folder holds textbook problems with their history in the comments: the
+dining philosophers, producers and consumers, the sleeping barber,
+readers and writers, the cigarette smokers, Hoare's prime sieve, Euclid,
+Eratosthenes, the Towers of Hanoi, quicksort and Conway's Game of Life.
+
+```c
+{{#include ../../../examples/classics/dining_philosophers.spn}}
+```
+

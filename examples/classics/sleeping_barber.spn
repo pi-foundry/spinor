@@ -1,0 +1,87 @@
+// The sleeping barber
+//
+// History. This story comes from the same 1965 notes as the semaphore:
+// Edsger W. Dijkstra's "Cooperating sequential processes" (EWD123),
+// section 4.2, "The Superfluity of the General Semaphore", where he gives a
+// program "known as 'The Sleeping Barber'". A barbershop has a waiting
+// room. When the barber finishes a haircut, he looks in the waiting room:
+// if someone is waiting, he invites the next customer; if not, he goes to
+// sleep in one of the chairs there. A customer who finds the barber asleep
+// wakes him up. Textbooks later added a fixed number of chairs, so that a
+// customer who finds the room full simply leaves.
+//
+// What it teaches. Dijkstra used the story to show that a few binary
+// semaphores (open or closed) can do the job of a counting one. The usual
+// bugs hide between "look" and "act": a customer sees the barber busy and
+// sits down just as the barber, having seen an empty room, falls asleep.
+// Now both wait for each other forever. The cure is to make "look and
+// then act" one indivisible step, with the waiting room itself guarded.
+//
+// Spine version. The waiting room is a buffered channel with one place per
+// chair, and the barber sleeping is just the barber waiting to receive
+// from it: a sleeping process is a process blocked on a channel, and
+// waking it is sending to it. The door is a Mutex, so a customer looks at
+// the room and takes a chair as one step. Customers who find no free chair
+// leave.
+//
+// On one worker thread the order of events below is always the same; on
+// several threads it changes from run to run, and so may the number of
+// customers turned away.
+
+int CHAIRS = 3;
+int CUSTOMERS = 10;
+
+// The barber cuts hair until the shop closes (the room's channel closes).
+func barber(room chan int, served chan int) {
+    int customer = 0;
+    while (recv(room, customer)) {   // sleeps here while the room is empty
+        print($"  barber cuts the hair of customer {customer}");
+        yield;                       // the haircut takes a while
+        served <- customer;
+    }
+    close(served);
+    return;
+}
+
+func customer(id int, room chan int, door Mutex, outcome chan bool) {
+    lock(door);                      // look at the room and act, as one step
+    bool seated = len(room) < CHAIRS;
+    if (seated) {
+        room <- id;                  // takes a chair, or wakes the barber
+        print($"customer {id} sits down ({len(room)} of {CHAIRS} chairs taken)");
+    } else {
+        print($"customer {id} finds every chair taken and leaves");
+    }
+    unlock(door);
+    outcome <- seated;
+    return;
+}
+
+func main() {
+    chan int room = chan(CHAIRS);
+    chan int served = chan(CUSTOMERS);
+    Mutex door = mutex_new();
+    chan bool outcome = chan(CUSTOMERS);
+    spin barber(room, served);
+    for (int id = 1; id <= CUSTOMERS; id = id + 1) {
+        spin customer(id, room, door, outcome);
+        if (id % 4 == 0) {
+            yield;                   // customers arrive in small groups
+        }
+    }
+    int seated = 0;
+    for (int i = 0; i < CUSTOMERS; i = i + 1) {
+        if (<-outcome) {
+            seated = seated + 1;
+        }
+    }
+    close(room);                     // closing time: no new customers
+    int count = 0;
+    int c = 0;
+    while (recv(served, c)) {
+        count = count + 1;
+    }
+    print($"{count} customers served, {CUSTOMERS - seated} turned away");
+    print("everyone who sat down got a haircut:", count == seated);
+    return;
+}

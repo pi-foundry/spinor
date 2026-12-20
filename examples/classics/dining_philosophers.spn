@@ -1,0 +1,139 @@
+// The dining philosophers
+//
+// History. Edsger W. Dijkstra set this problem in 1965 as an exam exercise
+// for his students, at first as computers competing for tape drives. Tony
+// Hoare soon retold it as five philosophers around a table, and the name
+// stuck. Dijkstra wrote it up in "Hierarchical ordering of sequential
+// processes" (Acta Informatica 1(2), 1971; his note EWD310), and Hoare used
+// it in "Communicating Sequential Processes" (Communications of the ACM
+// 21(8), 1978, section 5.3, "Problem due to E.W. Dijkstra"). K. Mani Chandy
+// and Jayadev Misra generalised it in "The Drinking Philosophers Problem"
+// (ACM TOPLAS, 1984).
+//
+// The story. Five philosophers sit at a round table and alternate between
+// thinking and eating. Between each pair lies one fork, and a philosopher
+// needs both neighbouring forks to eat.
+//
+// What it teaches. Each philosopher follows a perfectly sensible local rule,
+// "take the left fork, then the right one", and yet the table as a whole can
+// freeze: if all five take their left fork at the same moment, each waits
+// forever for a fork its neighbour holds. That is deadlock, and it is a fact
+// about the whole system that no single participant can see from where it
+// sits. Nor can testing settle it: the bad interleaving may never happen in
+// a thousand runs. As Dijkstra put it in his "Notes on Structured
+// Programming" (EWD249), "Program testing can be used to show the presence
+// of bugs, but never to show their absence!" The cure is an argument, not
+// an experiment: break one of the conditions that make a cycle of waiting
+// possible.
+//
+// Spine version. There is no shared memory, so a fork is a channel holding
+// one token: taking the fork is receiving the token (it waits if a
+// neighbour has it), and putting it down is sending the token back. Two
+// classic cures follow:
+//
+//   1. Resource ordering: number the forks and always take the lower number
+//      first. Then a cycle of waiting cannot close, because someone at the
+//      table always reaches for the higher fork last.
+//   2. A doorkeeper: let at most four of the five sit down at once, so at
+//      least one seated philosopher can always get both forks.
+//
+// If you write the naive rule instead, Spine's runtime notices when every
+// spin is waiting and stops with "all spins are asleep - deadlock!", the
+// same message Go prints.
+
+int PHILOSOPHERS = 5;
+int MEALS = 3;
+list string NAMES = ["Aristotle", "Kant", "Spinoza", "Marx", "Russell"];
+
+func new_fork() chan bool {
+    chan bool fork = chan(1);
+    fork <- true;              // the token: the fork lies on the table
+    return fork;
+}
+
+// Cure 1: take the lower-numbered fork first.
+func ordered_philosopher(id int, forks list chan bool, done chan (int, int)) {
+    int left = id;
+    int right = (id + 1) % PHILOSOPHERS;
+    int first = left;
+    int second = right;
+    if (right < left) {
+        first = right;         // only the last philosopher swaps the order
+        second = left;
+    }
+    int eaten = 0;
+    for (int meal = 0; meal < MEALS; meal = meal + 1) {
+        yield;                 // thinking
+        <-forks[first];
+        <-forks[second];
+        eaten = eaten + 1;     // eating
+        yield;
+        forks[second] <- true;
+        forks[first] <- true;
+    }
+    done <- (id, eaten);
+    return;
+}
+
+// Cure 2: a doorkeeper lets at most PHILOSOPHERS - 1 sit at the table.
+// The seats are tokens in a buffered channel, like a counting semaphore.
+func seated_philosopher(id int, forks list chan bool, seats chan bool, done chan (int, int)) {
+    int left = id;
+    int right = (id + 1) % PHILOSOPHERS;
+    int eaten = 0;
+    for (int meal = 0; meal < MEALS; meal = meal + 1) {
+        yield;                 // thinking
+        <-seats;               // ask the doorkeeper for a seat
+        <-forks[left];         // the naive order is safe now
+        <-forks[right];
+        eaten = eaten + 1;
+        yield;
+        forks[right] <- true;
+        forks[left] <- true;
+        seats <- true;         // leave the table
+    }
+    done <- (id, eaten);
+    return;
+}
+
+func report(title string, done chan (int, int)) {
+    list int meals = range(0, PHILOSOPHERS);
+    for (int i = 0; i < PHILOSOPHERS; i = i + 1) {
+        (int, int) r = <-done;
+        meals[r.0] = r.1;
+    }
+    print(title);
+    for (int id = 0; id < PHILOSOPHERS; id = id + 1) {
+        print($"  {NAMES[id],-10} ate {meals[id]} meals");
+    }
+    return;
+}
+
+func main() {
+    list chan bool forks;
+    for (int i = 0; i < PHILOSOPHERS; i = i + 1) {
+        forks = append(forks, new_fork());
+    }
+    chan (int, int) done = chan(PHILOSOPHERS);
+    for (int id = 0; id < PHILOSOPHERS; id = id + 1) {
+        spin ordered_philosopher(id, forks, done);
+    }
+    report("Forks taken in order (lower number first):", done);
+
+    chan bool seats = chan(PHILOSOPHERS - 1);
+    for (int i = 0; i < PHILOSOPHERS - 1; i = i + 1) {
+        seats <- true;
+    }
+    for (int id = 0; id < PHILOSOPHERS; id = id + 1) {
+        spin seated_philosopher(id, forks, seats, done);
+    }
+    report($"A doorkeeper seats at most {PHILOSOPHERS - 1}:", done);
+
+    // Every fork is back on the table.
+    int on_table = 0;
+    for (chan bool f in forks) {
+        on_table = on_table + len(f);
+    }
+    print($"forks on the table at the end: {on_table} of {PHILOSOPHERS}");
+    return;
+}

@@ -1,0 +1,120 @@
+// The cigarette smokers
+//
+// History. Suhas Patil posed this problem in February 1971, in a report of
+// MIT's Project MAC (Computation Structures Group, Memo 57): "Limitations
+// and Capabilities of Dijkstra's Semaphore Primitives for Coordination
+// among Processes". Three smokers sit at a table. Making a cigarette takes
+// tobacco, paper and matches. Each smoker has an endless supply of one of
+// the three. An agent puts two different ingredients on the table; the
+// smoker who has the third should take them, roll a cigarette, smoke it,
+// and tell the agent, who then puts out two more.
+//
+// Patil argued, with a proof in Petri nets, that Dijkstra's P and V cannot
+// solve this problem under his conditions: the agent may not be changed,
+// and the smokers may not use conditional statements. He took this as a
+// sign that semaphores are too weak. David Parnas answered in "On a
+// solution to the cigarette smokers' problem (without conditional
+// statements)", Communications of the ACM, March 1975. With arrays of
+// semaphores and small helper processes that do some arithmetic, the
+// problem can be solved, and Parnas called the restrictions artificial.
+//
+// What it teaches. An impossibility proof is only as strong as its
+// assumptions. Patil's proof was sound for the world he defined; Parnas
+// questioned whether that world was the right one. Much of the history of
+// concurrency is arguments about which primitives are "enough" (semaphores,
+// monitors, messages), and the answer always depends on what one is
+// allowed to build on top of them.
+//
+// Spine version. The agent is left as it is: it puts two ingredients on
+// the table by sending on two of three channels. Helpers in Parnas's style,
+// one per ingredient, receive from their channel and add a number to a
+// shared sum (tobacco 1, paper 2, matches 4). The two numbers on the table
+// add up to a value that names the missing ingredient, and so the smoker
+// to wake. The helper that arrives second does the waking. Smokers never
+// look at the table themselves. These helpers do use `if`, which Patil's
+// rules forbid; Parnas got by without it by picking a semaphore out of an
+// array by such a sum, but the `if` reads more plainly. The agent chooses
+// with rand(), seeded, so every run deals the same rounds.
+
+int ROUNDS = 6;
+list string INGREDIENT = ["tobacco", "paper", "matches"];
+
+// A helper for one ingredient: on each item, add its weight to the table's
+// sum. With both items counted, wake the smoker who holds the third one.
+func helper(item int, supply chan bool, table chan int, wake list chan bool) {
+    int weight = 1 << item;              // tobacco 1, paper 2, matches 4
+    bool got = false;
+    while (recv(supply, got)) {
+        int sum = <-table + weight;
+        if (sum == 3) {                  // tobacco and paper: the matches smoker
+            wake[2] <- true;
+            sum = 0;
+        } else if (sum == 5) {           // tobacco and matches: the paper smoker
+            wake[1] <- true;
+            sum = 0;
+        } else if (sum == 6) {           // paper and matches: the tobacco smoker
+            wake[0] <- true;
+            sum = 0;
+        }
+        table <- sum;
+    }
+    return;
+}
+
+// A smoker holds one ingredient forever and waits to be woken.
+func smoker(item int, wake chan bool, smoked chan int) {
+    bool ok = false;
+    while (recv(wake, ok)) {
+        smoked <- item;                  // rolls, smokes, and tells the agent
+    }
+    return;
+}
+
+func cigarettes(n int) string {
+    if (n == 1) {
+        return "1 cigarette";
+    }
+    return $"{n} cigarettes";
+}
+
+func main() {
+    list chan bool supply;
+    list chan bool wake;
+    for (int i = 0; i < 3; i = i + 1) {
+        supply = append(supply, chan(1));
+        wake = append(wake, chan(1));
+    }
+    chan int table = chan(1);
+    table <- 0;
+    chan int smoked = chan(1);
+    for (int i = 0; i < 3; i = i + 1) {
+        spin helper(i, supply[i], table, wake);
+        spin smoker(i, wake[i], smoked);
+    }
+
+    // The agent, unchanged from Patil's statement: two ingredients out,
+    // then wait for a smoker to finish.
+    srand(1971);
+    list int times = [0, 0, 0];
+    for (int round = 1; round <= ROUNDS; round = round + 1) {
+        int missing = rand() % 3;
+        int a = (missing + 1) % 3;
+        int b = (missing + 2) % 3;
+        supply[a] <- true;
+        supply[b] <- true;
+        int who = <-smoked;
+        times[who] = times[who] + 1;
+        print($"round {round}: the agent puts out {INGREDIENT[a]} and {INGREDIENT[b]}; the smoker with {INGREDIENT[who]} smokes");
+        if (who != missing) {
+            print("  the wrong smoker woke up!");
+        }
+    }
+    for (int i = 0; i < 3; i = i + 1) {
+        close(supply[i]);
+        close(wake[i]);
+    }
+    for (int i = 0; i < 3; i = i + 1) {
+        print($"the smoker with {INGREDIENT[i],-7} smoked {cigarettes(times[i])}");
+    }
+    return;
+}

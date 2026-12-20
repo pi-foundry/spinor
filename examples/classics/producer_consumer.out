@@ -1,0 +1,3 @@
+3 producers made 12 items through a buffer of 3 slots
+2 consumers took 12 items, total 2430 (expected 2430)
+nothing lost, nothing taken twice: true

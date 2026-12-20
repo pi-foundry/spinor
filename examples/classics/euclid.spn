@@ -1,0 +1,92 @@
+// Euclid's algorithm: the greatest common divisor
+//
+// History. Euclid's Elements, written around 300 BC, gives this method in
+// Book VII, Propositions 1 and 2 (and again for lengths in Book X). It was
+// probably not Euclid's own discovery: the Elements gathered the
+// mathematics of earlier Greek scholars. Donald Knuth, in The Art of
+// Computer Programming (volume 2), calls it "the granddaddy of all
+// algorithms".
+//
+// What it teaches. Euclid's version subtracts: take the smaller number from
+// the larger until both are equal. Later mathematicians noticed that many
+// subtractions in a row are one division, and replaced them with the
+// remainder: gcd(a, b) = gcd(b, a mod b). Same idea, far fewer steps, and
+// the step count stays small even for huge numbers: Gabriel Lamé proved in
+// 1844 that it is at most five times the number of decimal digits of the
+// smaller number, with neighbouring Fibonacci numbers as the worst case.
+// That is one of the oldest examples of the question computer science
+// still asks of every program: not only "is it right?" but "how long does
+// it take?". And the argument that it is right is the same one Euclid
+// gave: whatever divides a and b also divides a - b, so the common
+// divisors never change while the numbers shrink.
+//
+// The extended version keeps track of how the remainders are built, and
+// finds x and y with a*x + b*y = gcd(a, b) (Bezout's identity), which is
+// how modern cryptography computes inverses modulo a number.
+
+// Euclid's own method: repeated subtraction. Returns the gcd and the
+// number of subtractions.
+func gcd_by_subtraction(a int, b int) (int, int) {
+    int steps = 0;
+    while (a != b) {
+        if (a > b) {
+            a = a - b;
+        } else {
+            b = b - a;
+        }
+        steps = steps + 1;
+    }
+    return (a, steps);
+}
+
+// The remainder version, with the number of divisions.
+func gcd_by_remainder(a int, b int) (int, int) {
+    int steps = 0;
+    while (b != 0) {
+        int r = a % b;
+        a = b;
+        b = r;
+        steps = steps + 1;
+    }
+    return (a, steps);
+}
+
+// The same, written as the definition reads.
+func gcd(a int, b int) int {
+    if (b == 0) {
+        return a;
+    }
+    return gcd(b, a % b);
+}
+
+// Extended Euclid: (g, x, y) with a*x + b*y = g = gcd(a, b).
+func extended(a int, b int) (int, int, int) {
+    if (b == 0) {
+        return (a, 1, 0);
+    }
+    int g, int x, int y = extended(b, a % b);
+    return (g, y, x - (a / b) * y);
+}
+
+func main() {
+    list (int, int) pairs = [(1071, 462), (252, 105), (1000000, 3), (832040, 514229)];
+    printf("%10s %10s %5s %14s %12s\n", "a", "b", "gcd", "subtractions", "divisions");
+    for ((int, int) p in pairs) {
+        int g1, int s = gcd_by_subtraction(p.0, p.1);
+        int g2, int d = gcd_by_remainder(p.0, p.1);
+        printf("%10d %10d %5d %14d %12d\n", p.0, p.1, g1, s, d);
+        if (g1 != g2 || g2 != gcd(p.0, p.1)) {
+            print("the three methods disagree!");
+        }
+    }
+    print("(832040 and 514229 are neighbouring Fibonacci numbers: the slowest case for divisions.)");
+
+    int g, int x, int y = extended(240, 46);
+    print($"240*({x}) + 46*({y}) = {240 * x + 46 * y} = gcd(240, 46)");
+
+    // The least common multiple comes for free.
+    int a = 12;
+    int b = 18;
+    print($"lcm({a}, {b}) = {a / gcd(a, b) * b}");
+    return;
+}

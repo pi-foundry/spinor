@@ -1,0 +1,55 @@
+// The Towers of Hanoi
+//
+// History. The puzzle appeared in Paris in 1883, sold as a game by "N.
+// Claus de Siam" of the college of "Li-Sou-Stian". The name is an anagram
+// of Lucas d'Amiens: the French mathematician Édouard Lucas, who is also
+// remembered for his work on primes and on the Fibonacci-like numbers that
+// carry his name. With it came a legend: in a temple in Benares, priests
+// move 64 golden discs between three diamond needles, one disc at a time,
+// never a larger disc on a smaller one, and when they finish, the world
+// ends.
+//
+// How it works. To move n discs from one peg to another, move the top
+// n - 1 to the spare peg, move the largest disc, then move the n - 1 back
+// on top of it. Moving n - 1 discs is the same puzzle, only smaller.
+//
+// What it teaches. This is the classroom example of recursion: a problem
+// solved by assuming the smaller problem is already solved. The same
+// reasoning proves the cost. If moving n discs takes M(n) moves, then
+// M(n) = 2 M(n - 1) + 1, so M(n) = 2^n - 1, and no method can do better,
+// because the largest disc must move at least once, and before it can, the
+// n - 1 discs above it must all be out of the way. A proof that nothing
+// faster exists is a different and stronger kind of knowledge than a fast
+// program. And the legend is safe: at one move per second, 64 discs take
+// 2^64 - 1 seconds, computed below.
+
+// Move `n` discs from peg `from` to peg `to`, using `spare`. Returns the
+// moves, and prints them when `show` is true.
+func hanoi(n int, from string, to string, spare string, show bool) int {
+    if (n == 0) {
+        return 0;
+    }
+    int moves = hanoi(n - 1, from, spare, to, show);
+    if (show) {
+        print($"  move disc {n} from {from} to {to}");
+    }
+    moves = moves + 1;
+    return moves + hanoi(n - 1, spare, to, from, show);
+}
+
+func main() {
+    print("Three discs, from A to C:");
+    int moves = hanoi(3, "A", "C", "B", true);
+    print($"{moves} moves");
+
+    printf("%5s %10s %10s\n", "discs", "moves", "2^n - 1");
+    for (int n = 1; n <= 16; n = n * 2) {
+        printf("%5d %10d %10d\n", n, hanoi(n, "A", "C", "B", false), (1 << n) - 1);
+    }
+
+    // 2^64 - 1 does not fit in an int, so count in floats for the legend.
+    float seconds = pow(2, 64) - 1;
+    float years = seconds / (365.25 * 24 * 3600);
+    printf("64 discs at one move a second: %.3e seconds, about %.0f billion years\n", seconds, years / 1e9);
+    return;
+}

@@ -1,0 +1,16 @@
+Three discs, from A to C:
+  move disc 1 from A to C
+  move disc 2 from A to B
+  move disc 1 from C to B
+  move disc 3 from A to C
+  move disc 1 from B to A
+  move disc 2 from B to C
+  move disc 1 from A to C
+7 moves
+discs      moves    2^n - 1
+    1          1          1
+    2          3          3
+    4         15         15
+    8        255        255
+   16      65535      65535
+64 discs at one move a second: 1.845e+19 seconds, about 585 billion years

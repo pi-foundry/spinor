@@ -1,0 +1,141 @@
+// Readers and writers
+//
+// History. P.J. Courtois and F. Heymans (MBLE Research Laboratory,
+// Brussels) and D.L. Parnas (Carnegie-Mellon University) set out this
+// problem in "Concurrent Control with 'Readers' and 'Writers'",
+// Communications of the ACM 14(10), October 1971, pages 667-668. Many
+// processes share a resource, such as a file. Readers only look at it, so
+// any number of them may read at once; a writer changes it, so it needs
+// the resource to itself.
+//
+// The paper gives two versions with semaphores. In the first, readers have
+// priority: no reader waits unless a writer already holds the resource. In
+// the second, writers have priority: once a writer is waiting, new readers
+// wait behind it. Each choice has a price. With reader priority, a steady
+// stream of readers can keep a writer waiting forever (starvation); with
+// writer priority, the readers can starve instead.
+//
+// What it teaches. "Correct" is not one property. Mutual exclusion (never a
+// writer together with anyone else) is about safety: nothing bad happens.
+// Freedom from starvation is about liveness: something good eventually
+// happens. A solution can have the first and lack the second, and choosing
+// a policy is choosing whose waiting matters more. The problem also shows
+// how much can hide in a counter: the readers need a shared count of
+// readers inside, and that count needs its own guard.
+//
+// Spine version. This follows the reader-priority idea: the first reader
+// in locks the writers out, the last reader out lets them in. Spine has no
+// shared variables, so the count of readers lives in a channel of capacity
+// one, used as a cell: take the number out, put the new one back. Taking
+// it out also locks it, so the count needs no separate lock. The "book"
+// being read and written is a cell too. The run records the largest
+// number of readers inside at once, and checks that a writer was never
+// inside together with anyone.
+
+int READERS = 4;
+int WRITERS = 2;
+int ROUNDS = 3;
+
+// The shared state, each piece in its own cell (a channel holding one
+// value). `room` holds (readers inside, writers inside, most readers seen
+// together, a writer was ever not alone).
+struct Library {
+    chan string book;
+    chan int readers;                   // readers inside, for the protocol
+    Mutex writing;                      // held by a writer, or by the readers
+    chan (int, int, int, bool) room;    // for the checks at the end
+}
+
+func enter(lib Library, reader bool) {
+    (int, int, int, bool) r = <-lib.room;
+    int readers = r.0;
+    int writers = r.1;
+    if (reader) {
+        readers = readers + 1;
+    } else {
+        writers = writers + 1;
+    }
+    bool clash = r.3 || writers > 1 || (writers == 1 && readers > 0);
+    lib.room <- (readers, writers, max([r.2, readers]), clash);
+    return;
+}
+
+func leave(lib Library, reader bool) {
+    (int, int, int, bool) r = <-lib.room;
+    if (reader) {
+        lib.room <- (r.0 - 1, r.1, r.2, r.3);
+    } else {
+        lib.room <- (r.0, r.1 - 1, r.2, r.3);
+    }
+    return;
+}
+
+func reader(id int, lib Library, done chan int) {
+    int pages = 0;
+    for (int i = 0; i < ROUNDS; i = i + 1) {
+        int n = <-lib.readers;
+        if (n == 0) {
+            lock(lib.writing);          // the first reader locks the writers out
+        }
+        lib.readers <- n + 1;
+
+        enter(lib, true);
+        string text = <-lib.book;       // read the book, and put it back
+        lib.book <- text;
+        pages = pages + strlen(text);
+        yield;                          // reading takes a while
+        leave(lib, true);
+
+        n = <-lib.readers;
+        if (n == 1) {
+            unlock(lib.writing);        // the last reader lets them in
+        }
+        lib.readers <- n - 1;
+        yield;
+    }
+    done <- pages;
+    return;
+}
+
+func writer(id int, lib Library, done chan int) {
+    for (int i = 0; i < ROUNDS; i = i + 1) {
+        lock(lib.writing);
+        enter(lib, false);
+        string text = <-lib.book;
+        lib.book <- $"{text}w{id}.{i} ";
+        yield;                          // writing takes a while
+        leave(lib, false);
+        unlock(lib.writing);
+        yield;
+    }
+    done <- 0;
+    return;
+}
+
+func main() {
+    chan string book = chan(1);
+    book <- "";
+    chan int readers = chan(1);
+    readers <- 0;
+    chan (int, int, int, bool) room = chan(1);
+    room <- (0, 0, 0, false);
+    Library lib = Library{book: book, readers: readers, writing: mutex_new(), room: room};
+
+    chan int done = chan(READERS + WRITERS);
+    for (int id = 1; id <= READERS; id = id + 1) {
+        spin reader(id, lib, done);
+        if (id <= WRITERS) {
+            spin writer(id, lib, done);
+        }
+    }
+    for (int i = 0; i < READERS + WRITERS; i = i + 1) {
+        <-done;
+    }
+
+    string text = <-lib.book;
+    (int, int, int, bool) r = <-lib.room;
+    print($"the book now holds {len(explode(" ", trim(text)))} entries from {WRITERS} writers");
+    print($"most readers reading at once: {r.2}");
+    print("a writer was ever inside with someone else:", r.3);
+    return;
+}

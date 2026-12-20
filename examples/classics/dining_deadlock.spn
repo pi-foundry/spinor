@@ -1,0 +1,35 @@
+// The dining philosophers, the naive way: take the left fork, then the
+// right one. See dining_philosophers.spn for the history and the cures.
+//
+// Each philosopher pauses (yield) between the two forks, which is enough
+// for all five to hold a left fork at once. Then every spin waits for a
+// fork that its neighbour will never put down, and Spine stops the run
+// with a deadlock error, as Go does. Without the yield, this program may
+// finish many times before it deadlocks once: testing shows the presence
+// of the bug, never its absence.
+
+int PHILOSOPHERS = 5;
+
+func philosopher(id int, forks list chan bool) {
+    <-forks[id];                               // left fork
+    print($"philosopher {id} holds the left fork");
+    yield;
+    <-forks[(id + 1) % PHILOSOPHERS];          // right fork: never comes
+    print("never printed");
+    return;
+}
+
+func main() {
+    list chan bool forks;
+    for (int i = 0; i < PHILOSOPHERS; i = i + 1) {
+        chan bool fork = chan(1);
+        fork <- true;
+        forks = append(forks, fork);
+    }
+    for (int id = 0; id < PHILOSOPHERS; id = id + 1) {
+        spin philosopher(id, forks);
+    }
+    chan bool forever = chan(0);
+    <-forever;                                 // main waits too
+    return;
+}

@@ -1,0 +1,97 @@
+// The sieve of Eratosthenes
+//
+// History. Eratosthenes of Cyrene, a Greek scholar of the 3rd century BC
+// (also known for measuring the size of the Earth), is credited with this
+// way of listing the primes. No writing of his own about it survives. The
+// earliest known description is in Nicomachus of Gerasa's Introduction to
+// Arithmetic, from the early 2nd century AD, which credits the method to
+// Eratosthenes, so we know it secondhand, through a book written about four
+// hundred years later.
+//
+// How it works. Write down the numbers from 2 to N. The first number not
+// crossed out is prime; cross out its multiples, starting from its square
+// (smaller multiples were crossed out by smaller primes). Repeat until the
+// square passes N. What is left is every prime up to N.
+//
+// What it teaches. The sieve never divides. It builds the composite
+// numbers from the primes and keeps what is left over, the opposite of
+// testing each number on its own. That change of point of view makes it
+// fast: about N log log N steps, against roughly N times the square root
+// of N for testing every number by division. (prime_sieve.spn, the famous
+// pipeline of filters, is really that slower testing, as Melissa O'Neill
+// pointed out.) It also trades memory for time: it needs a mark for every
+// number up to N, which is why later versions sieve in segments.
+
+int LIMIT = 100;
+int BIG = 20000;
+
+func sieve(n int) list bool {
+    list bool prime;
+    for (int i = 0; i <= n; i = i + 1) {
+        prime = append(prime, i >= 2);
+    }
+    for (int p = 2; p * p <= n; p = p + 1) {
+        if (prime[p]) {
+            for (int m = p * p; m <= n; m = m + p) {
+                prime[m] = false;
+            }
+        }
+    }
+    return prime;
+}
+
+// For comparison: test each number by trial division, counting the
+// divisions it takes.
+func count_by_division(n int) (int, int) {
+    int found = 0;
+    int divisions = 0;
+    for (int k = 2; k <= n; k = k + 1) {
+        bool is_prime = true;
+        for (int d = 2; d * d <= k; d = d + 1) {
+            divisions = divisions + 1;
+            if (k % d == 0) {
+                is_prime = false;
+                break;
+            }
+        }
+        if (is_prime) {
+            found = found + 1;
+        }
+    }
+    return (found, divisions);
+}
+
+func main() {
+    list bool small = sieve(LIMIT);
+    list int primes;
+    for (int i = 0; i <= LIMIT; i = i + 1) {
+        if (small[i]) {
+            primes = append(primes, i);
+        }
+    }
+    print($"primes up to {LIMIT}:");
+    print(primes);
+
+    // A drawing of the sieve: . for a crossed-out number, # for a prime.
+    for (int row = 0; row < 10; row = row + 1) {
+        string line = "";
+        for (int col = 1; col <= 10; col = col + 1) {
+            int k = row * 10 + col;
+            if (k == 1) {
+                line = line + " ";
+            } else if (small[k]) {
+                line = line + "#";
+            } else {
+                line = line + ".";
+            }
+        }
+        print("  " + line);
+    }
+
+    list bool big = sieve(BIG);
+    int count = count(big, true);
+    int found, int divisions = count_by_division(BIG);
+    print($"primes up to {BIG:N0}: {count} by the sieve, {found} by trial division");
+    print($"trial division needed {divisions:N0} divisions; the sieve needed none");
+    return;
+}

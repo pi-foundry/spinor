@@ -12,7 +12,7 @@ sys.path.insert(0, str(HERE.parent / "pygments"))
 from pygments.token import Error, Keyword, Name  # noqa: E402
 from spine_pygments import SpineLexer  # noqa: E402
 
-examples = sorted((HERE.parent.parent / "examples").glob("*.spn"))
+examples = sorted((HERE.parent.parent / "examples").rglob("*.spn"))
 bad = []
 for path in examples:
     errors = [v for t, v in SpineLexer().get_tokens(path.read_text()) if t is Error]

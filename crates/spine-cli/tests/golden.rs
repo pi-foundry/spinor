@@ -1,4 +1,4 @@
-//! Whole-output tests: every `examples/NAME.spn` runs on one worker (a
+//! Whole-output tests: every `examples/**/NAME.spn` runs on one worker (a
 //! fixed order), and its output must match `examples/NAME.out` exactly.
 //! A program that must fail also has `examples/NAME.err` with the error.
 //! A program whose line order depends on timing (time slices) says so in a
@@ -56,11 +56,19 @@ fn every_example_matches_its_saved_output() {
     // any thread or time function starts.
     unsafe { std::env::set_var("TZ", "UTC") };
     let bless = std::env::var_os("SPINE_BLESS").is_some();
-    let mut paths: Vec<PathBuf> = fs::read_dir(examples_dir())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "spn"))
-        .collect();
+    // `examples/` and its folders, such as `examples/classics/`.
+    let mut dirs = vec![examples_dir()];
+    let mut paths: Vec<PathBuf> = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "spn") {
+                paths.push(path);
+            }
+        }
+    }
     paths.sort();
     assert!(!paths.is_empty(), "no examples found");
 

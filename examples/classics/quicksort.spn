@@ -1,0 +1,126 @@
+// Quicksort
+//
+// History. Tony Hoare found quicksort as a student at Moscow State
+// University, when Britain's National Physical Laboratory offered him work
+// on machine translation from Russian to English. The dictionary was on
+// magnetic tape, so the words of each sentence had to be put in
+// alphabetical order first. He could not express the idea in Mercury
+// Autocode, the only language he knew; it was in 1961, after a course on
+// the new language Algol 60, which allowed recursion, that he wrote it
+// down. It appeared as "Algorithm 63, Partition; Algorithm 64, Quicksort;
+// Algorithm 65, Find" in Communications of the ACM 4(7), July 1961, and
+// with its analysis as "Quicksort" in The Computer Journal 5(1), 1962.
+//
+// How it works. Pick a value, the pivot. Partition the list: everything
+// not above the pivot to the left, everything not below it to the right.
+// Then sort the two parts the same way. Hoare's partition walks two
+// indices toward each other and swaps each pair found on the wrong sides.
+//
+// What it teaches. Quicksort is the classic "divide and conquer"
+// algorithm, and the classic lesson in average versus worst case: about
+// n log n comparisons on average, but n^2 if the pivots are unlucky, for
+// example the first element of an already sorted list. Whether it is
+// "fast" depends on an assumption about the input, made explicit by
+// choosing the pivot well (or at random). It also shows why language
+// features matter to thought: the algorithm is recursive by nature, and
+// Hoare could only write it once he had a language with recursion.
+//
+// Spine version. Spine passes lists by value, so a function cannot sort
+// its caller's list in place. The first version keeps the recursion's work
+// on an explicit stack of ranges, inside one function, which is how one
+// writes quicksort without recursion. The second sorts the two parts of
+// a big list in separate spins and joins the sorted parts, since the two
+// parts never touch: the divide step is also a way to split the work.
+
+int SIZE = 2000;
+int SMALL = 64;      // below this, the parallel version sorts in one spin
+
+// Hoare's partition of xs[lo..hi], pivot xs[(lo + hi) / 2]. Returns the
+// list and an index j: every element up to j is not above the pivot, and
+// every element after j is not below it.
+func partition(xs list int, lo int, hi int) (list int, int) {
+    int pivot = xs[(lo + hi) / 2];
+    int i = lo - 1;
+    int j = hi + 1;
+    for (;;) {
+        i = i + 1;
+        while (xs[i] < pivot) {
+            i = i + 1;
+        }
+        j = j - 1;
+        while (xs[j] > pivot) {
+            j = j - 1;
+        }
+        if (i >= j) {
+            return (xs, j);
+        }
+        int t = xs[i];
+        xs[i] = xs[j];
+        xs[j] = t;
+    }
+    return (xs, j);
+}
+
+// Sort in place with an explicit stack of ranges still to sort.
+func quicksort(xs list int) list int {
+    list (int, int) todo = [(0, len(xs) - 1)];
+    while (len(todo) > 0) {
+        (int, int) range = pop(todo);
+        int lo = range.0;
+        int hi = range.1;
+        if (lo < hi) {
+            list int parted, int j = partition(xs, lo, hi);
+            xs = parted;
+            todo = append(todo, (lo, j));
+            todo = append(todo, (j + 1, hi));
+        }
+    }
+    return xs;
+}
+
+// Sort a list, splitting big ones into two spins.
+func parallel_sort(xs list int, result chan list int) {
+    if (len(xs) < SMALL) {
+        result <- quicksort(xs);
+        return;
+    }
+    list int parted, int j = partition(xs, 0, len(xs) - 1);
+    chan list int left = chan(1);
+    chan list int right = chan(1);
+    spin parallel_sort(slice(parted, 0, j + 1), left);
+    spin parallel_sort(slice(parted, j + 1, len(parted)), right);
+    result <- <-left + <-right;
+    return;
+}
+
+func is_sorted(xs list int) bool {
+    for (int i = 1; i < len(xs); i = i + 1) {
+        if (xs[i - 1] > xs[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+func main() {
+    list int words = [31, 4, 15, 92, 65, 35, 89, 79, 32, 38, 46, 26, 43];
+    print("before:", words);
+    print("after: ", quicksort(words));
+
+    // A bigger random list, sorted both ways and checked against sort().
+    srand(1961);
+    list int data;
+    for (int i = 0; i < SIZE; i = i + 1) {
+        data = append(data, rand() % 10000);
+    }
+    list int one = quicksort(data);
+    chan list int done = chan(1);
+    spin parallel_sort(data, done);
+    list int two = <-done;
+    list int check = data;
+    sort(check);
+    print($"{SIZE} random numbers: sorted {is_sorted(one)}, same as sort() {one == check}");
+    print($"the parallel version agrees: {two == one}");
+    print("smallest five:", slice(one, 0, 5), "largest five:", slice(one, -5, SIZE));
+    return;
+}
