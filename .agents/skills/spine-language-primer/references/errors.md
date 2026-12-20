@@ -29,7 +29,13 @@ error it finds, not only the first one.
 | ``` `print` is a built-in function ``` | Choose another name for your function. |
 | ``` `len` needs a string or a channel ``` | `len` works on strings and channels only. |
 | ``` `recv` needs a channel ``` / `the second argument of recv must be a variable or field` | Write `recv(c, v)` with a channel and a declared variable or field of the element type. |
-| ``struct `S` contains itself`` | Structs are values. Hold an id or send messages instead. |
+| ``expected an int, found nil (only an optional type such as `int?` can hold nil)`` | Declare the variable as `int?`. |
+| ``this int? may be nil: check it with `!= nil` first, or cast it with `(int) ...` `` | Wrap the use in `if (x != nil) { ... }`, or cast it. The same message appears for `p.x` on a `P?`. |
+| ``` `throw;` (throw again) is only allowed inside a catch ``` | Give a value: `throw Error{area: "app", msg: "..."};`. |
+| ``` `catch (...)` must be the last catch ``` | Move it below the typed catches. |
+| `an int is already caught above` | Remove the second catch for the same type. |
+| ``` `Error` is a built-in struct: `struct Error { string area; string msg; }` ``` | Use the built-in `Error`, or name your struct differently. |
+| ``struct `S` contains itself`` | Structs are values. Use an optional field (`S? next;`), hold an id, or send messages instead. |
 | ``field `x` (chan int) needs a value`` | Set every `chan` field in a struct literal. |
 
 ## Runtime errors (exit code 2)
@@ -38,6 +44,8 @@ Printed as `FILE.spn: runtime error at LINE:COL: message`.
 
 | Message | Cause |
 | --- | --- |
+| `uncaught exception: VALUE` | A `throw` that no `catch` took. Runtime errors below can be caught as an `Error` with area `"runtime"`. |
+| `nil cannot be cast to int` | A cast of a `T?` that held `nil`. It throws an `Error` with area `"nil"`. |
 | `division by zero` | `/` or `%` by `0`. |
 | `integer overflow` | An `int` result outside 64 bits. |
 | `shift by N is out of range (0 to 63)` | A `<<` or `>>` by a negative amount or by 64 or more. |

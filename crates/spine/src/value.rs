@@ -22,6 +22,10 @@ pub enum Value {
     Chan(spinor::Chan<Value>),
     Struct(Arc<StructInfo>, Vec<Value>),
     Tuple(Vec<Value>),
+    Nil,
+    /// The value being handled by a `catch`, kept so `throw;` can throw it
+    /// again. Never visible to a program.
+    Caught(Arc<crate::interp::RuntimeError>),
 }
 
 impl Value {
@@ -35,6 +39,8 @@ impl Value {
             Value::Chan(_) => "chan".into(),
             Value::Struct(info, _) => info.name.clone(),
             Value::Tuple(_) => "tuple".into(),
+            Value::Nil => "nil".into(),
+            Value::Caught(_) => "caught exception".into(),
         }
     }
 
@@ -50,6 +56,7 @@ impl Value {
             (Value::Struct(a, x), Value::Struct(b, y)) => {
                 a == b && x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.equals(q))
             }
+            (Value::Nil, Value::Nil) => true,
             (Value::Tuple(x), Value::Tuple(y)) => {
                 x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.equals(q))
             }
@@ -103,6 +110,8 @@ impl fmt::Display for Value {
                 }
                 f.write_str("}")
             }
+            Value::Nil => f.write_str("nil"),
+            Value::Caught(_) => f.write_str("<caught exception>"),
             Value::Tuple(values) => {
                 f.write_str("(")?;
                 for (i, value) in values.iter().enumerate() {

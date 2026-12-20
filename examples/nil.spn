@@ -1,0 +1,50 @@
+// Nil: only an optional type such as `int?` or `Node?` can hold nil.
+// Check it with `!= nil` (or return early on `== nil`), or cast it with
+// `(int) x`, which throws an Error if it is nil.
+
+struct Node {
+    int value;
+    Node? next;              // a list: each node holds the rest, or nil
+}
+
+func index_of(word string, words (string, string, string)) int? {
+    if (words.0 == word) {
+        return 0;
+    }
+    if (words.1 == word) {
+        return 1;
+    }
+    if (words.2 == word) {
+        return 2;
+    }
+    return nil;
+}
+
+func total(list Node?) int {
+    if (list == nil) {
+        return 0;
+    }
+    // From here on `list` is a Node.
+    return list.value + total(list.next);
+}
+
+func main() {
+    (string, string, string) words = ("int", "float", "char");
+    int? i = index_of("float", words);
+    if (i != nil) {
+        print("float is word number", i + 1);
+    }
+    int? missing = index_of("bool", words);
+    print("bool:", missing, missing == nil);
+
+    Node list = Node{value: 1, next: Node{value: 2, next: Node{value: 3}}};
+    print("total", total(list));
+    print(list);
+
+    try {
+        print((int) missing);
+    } catch (Error e) {
+        print("cast failed:", e.area, e.msg);
+    }
+    return;
+}

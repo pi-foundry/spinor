@@ -1,0 +1,8 @@
+workers = 4
+not found: other.conf
+something else for -1
+check 50 -> 2
+too big: 101
+inner catch saw negative
+outer catch saw negative
+worker failed: division by zero

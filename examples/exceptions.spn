@@ -1,0 +1,73 @@
+// Exceptions in the early C++ style: throw any value, catch it by its
+// type, and use catch (...) for anything else. There is no `finally`.
+// Runtime errors and the stdlib throw the built-in
+// struct Error { string area; string msg; }.
+
+struct NotFound {
+    string path;
+}
+
+func open_config(path string) string {
+    if (path != "spine.conf") {
+        throw NotFound{path: path};
+    }
+    return "workers = 4";
+}
+
+func check(n int) int {
+    if (n < 0) {
+        throw "negative";
+    }
+    if (n > 100) {
+        throw n;
+    }
+    return 100 / n;          // n == 0 throws a runtime Error
+}
+
+// An exception never leaves its spin: catch it there and send it on.
+func worker(n int, results chan string) {
+    try {
+        results <- "ok " + (string) check(n);
+    } catch (Error e) {
+        results <- "worker failed: " + e.msg;
+    }
+    return;
+}
+
+func main() {
+    try {
+        print(open_config("spine.conf"));
+        print(open_config("other.conf"));
+    } catch (NotFound e) {
+        print("not found:", e.path);
+    }
+
+    for (int n = -1; n <= 101; n = n + 51) {
+        try {
+            print("check", n, "->", check(n));
+        } catch (int big) {
+            print("too big:", big);
+        } catch (Error e) {
+            print("error in", e.area + ":", e.msg);
+        } catch (...) {
+            print("something else for", n);
+        }
+    }
+
+    // `throw;` inside a catch throws the same value again.
+    try {
+        try {
+            check(-5);
+        } catch (string s) {
+            print("inner catch saw", s);
+            throw;
+        }
+    } catch (string s) {
+        print("outer catch saw", s);
+    }
+
+    chan string results = chan(0);
+    spin worker(0, results);
+    print(<-results);
+    return;
+}

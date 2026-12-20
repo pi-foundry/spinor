@@ -1,0 +1,5 @@
+float is word number 2
+bool: nil true
+total 6
+Node{value: 1, next: Node{value: 2, next: Node{value: 3, next: nil}}}
+cast failed: nil nil cannot be cast to int

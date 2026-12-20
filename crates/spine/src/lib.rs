@@ -29,7 +29,7 @@ pub mod value;
 
 use std::fmt;
 
-pub use interp::{Options, Output, RunError, RuntimeError};
+pub use interp::{Options, Output, RunError, RuntimeError, Thrown};
 
 /// A problem found before running: a syntax error or a type error.
 #[derive(Debug, Clone, PartialEq, Eq)]

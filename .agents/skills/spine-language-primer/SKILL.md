@@ -91,7 +91,7 @@ struct Point { int x; int y; }
 struct Move { string who; Point to; }    // structs can hold structs
 ```
 
-A struct cannot contain itself. Build one with a literal:
+A struct cannot contain itself directly (an optional field `Point? next;` is fine). Build one with a literal:
 `Point{x: 1, y: 2}`. Fields left out get their zero value. Read and write
 fields with `.`: `m.to.x = m.to.x + 1;`.
 
@@ -118,6 +118,48 @@ func divmod(a int, b int) (int, int) { return (a / b, a % b); }
 int q, int r = divmod(17, 5);      // every variable needs its type
 ```
 
+**nil and optional types.** `nil` is a value of its own type. Only an
+optional type, written `T?`, can hold it: `int? found = nil;`,
+`Node? next;` (zero value `nil`). This is how a struct can point to
+another of its kind, as in a linked list:
+
+```c
+struct Node { int value; Node? next; }
+```
+
+A `T?` must be checked before use. Inside `if (x != nil) { ... }` (or
+after `if (x == nil) { return ...; }`) the checker treats `x` as a plain
+`T`. A cast `(int) x` also works, and throws an `Error` with area `"nil"`
+when `x` is `nil`. A plain `T` fits where a `T?` is wanted. `int??` and
+`nil?` are not allowed.
+
+**Exceptions, early C++ style.** `throw` takes a value of any type.
+`catch` picks it by its exact type, `catch (...)` takes anything and must
+come last, and `throw;` inside a catch throws the same value again. There
+is no `finally`.
+
+```c
+struct NotFound { string path; }
+
+try {
+    open_config("x.conf");
+} catch (NotFound e) {
+    print("not found:", e.path);
+} catch (Error e) {                // runtime errors: area "runtime"
+    print(e.area, e.msg);
+} catch (...) {
+    throw;                         // pass anything else on
+}
+```
+
+`Error` is built in: `struct Error { string area; string msg; }`. Runtime
+errors such as division by zero arrive as an `Error` with area
+`"runtime"`, so a program can catch them. A value nobody catches ends the
+program with a runtime error (exit code 2). Each spin has its own stack
+of `try` blocks: an exception never crosses into another spin. A `throw`
+counts as an ending for the "every path must return" rule, and so does a
+`try` whose body and catches all end.
+
 **Variables.** C-style declarations, always inside a function:
 
 ```c
@@ -127,7 +169,7 @@ Point p;               // zero value: Point{x: 0, y: 0}
 chan int c = chan(4);  // channels have no zero value: always give one
 ```
 
-Zero values: `0`, `0.0`, `'\0'`, `false`, `""`, and structs of zeros. A struct with a
+Zero values: `0`, `0.0`, `'\0'`, `false`, `""`, `nil` for a `T?`, and structs of zeros. A struct with a
 `chan` field has no zero value either, so it needs a literal that sets the
 channel. A name cannot be declared twice in the same block; an inner block
 may reuse it.

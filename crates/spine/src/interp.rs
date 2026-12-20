@@ -18,11 +18,23 @@ use crate::check::as_place;
 use crate::lexer::Pos;
 use crate::value::{StructInfo, Value};
 
-/// An error while running. It stops the whole program, like a Go panic.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// An error while running, or a thrown value on its way to a `catch`.
+/// If nothing catches it, it stops the whole program, like a Go panic.
+#[derive(Debug, Clone)]
 pub struct RuntimeError {
     pub msg: String,
     pub pos: Pos,
+    /// The value a `throw` threw, with its type. `None` for an error found
+    /// by the runtime itself (division by zero and the like), which a
+    /// `catch (Error e)` sees as an `Error` with area `"runtime"`.
+    pub thrown: Option<Thrown>,
+}
+
+/// A value thrown by `throw`, with its type (catches match on the type).
+#[derive(Debug, Clone)]
+pub struct Thrown {
+    pub ty: Type,
+    pub value: Value,
 }
 
 impl fmt::Display for RuntimeError {
@@ -35,6 +47,7 @@ fn err<T>(pos: Pos, msg: impl Into<String>) -> Result<T, RuntimeError> {
     Err(RuntimeError {
         msg: msg.into(),
         pos,
+        thrown: None,
     })
 }
 
@@ -109,6 +122,10 @@ enum Flow {
 
 type Scope = HashMap<String, Value>;
 
+/// The scope entry that holds the exception a `catch` handles, for
+/// `throw;`. Not a valid Spine name, so programs cannot see it.
+const CAUGHT: &str = "#caught";
+
 /// Run a checked program. `main` and every spin must finish.
 pub fn run(program: &Program, out: Output, options: &Options) -> Result<(), RunError> {
     let structs = program
@@ -171,6 +188,27 @@ impl Interp {
         }
     }
 
+    /// `Error{area: area, msg: msg}`
+    fn error_value(&self, area: &str, msg: &str) -> Value {
+        let (info, _) = &self.0.structs["Error"];
+        Value::Struct(
+            Arc::clone(info),
+            vec![Value::Str(area.into()), Value::Str(msg.into())],
+        )
+    }
+
+    /// A thrown `Error`, as the runtime and the stdlib throw them.
+    fn error(&self, area: &str, msg: String, pos: Pos) -> RuntimeError {
+        RuntimeError {
+            thrown: Some(Thrown {
+                ty: Type::Struct("Error".into()),
+                value: self.error_value(area, &msg),
+            }),
+            msg,
+            pos,
+        }
+    }
+
     fn zero(&self, ty: &Type) -> Value {
         match ty {
             Type::Int => Value::Int(0),
@@ -182,6 +220,7 @@ impl Interp {
             // reached by `<-` on a closed `chan chan T`.
             Type::Chan(_) => Value::Chan(spinor::Chan::new(0)),
             Type::Tuple(items) => Value::Tuple(items.iter().map(|t| self.zero(t)).collect()),
+            Type::Optional(_) | Type::Nil => Value::Nil,
             Type::Struct(name) => {
                 let (info, types) = &self.0.structs[name];
                 Value::Struct(
@@ -267,6 +306,7 @@ impl Interp {
                     return err(pos, "recv needs a channel");
                 };
                 let place = as_place(&call.args[1]).ok_or(RuntimeError {
+                    thrown: None,
                     msg: "recv needs a variable".into(),
                     pos,
                 })?;
@@ -388,6 +428,56 @@ impl Interp {
                 return result;
             }
             Stmt::Break { .. } => return Ok(Flow::Break),
+            Stmt::Throw {
+                value: Some(value),
+                ty,
+                pos,
+            } => {
+                let value = self.expr(value, scopes)?;
+                let ty = ty.clone().expect("the checker records the thrown type");
+                return Err(RuntimeError {
+                    msg: format!("uncaught exception: {value}"),
+                    pos: *pos,
+                    thrown: Some(Thrown { ty, value }),
+                });
+            }
+            Stmt::Throw {
+                value: None, pos, ..
+            } => {
+                // `throw;` throws the value its catch is handling again.
+                return match scopes.iter().rev().find_map(|s| s.get(CAUGHT)) {
+                    Some(Value::Caught(e)) => Err((**e).clone()),
+                    _ => err(*pos, "`throw;` outside a catch"),
+                };
+            }
+            Stmt::Try { body, catches, .. } => {
+                let error = match self.block(body, scopes) {
+                    Ok(flow) => return Ok(flow),
+                    Err(error) => error,
+                };
+                let (ty, value) = match &error.thrown {
+                    Some(t) => (t.ty.clone(), t.value.clone()),
+                    None => (
+                        Type::Struct("Error".into()),
+                        self.error_value("runtime", &error.msg),
+                    ),
+                };
+                let Some(catch) = catches
+                    .iter()
+                    .find(|c| c.ty.as_ref().is_none_or(|t| *t == ty))
+                else {
+                    return Err(error);
+                };
+                let mut scope = Scope::new();
+                if let Some(name) = &catch.name {
+                    scope.insert(name.clone(), value);
+                }
+                scope.insert(CAUGHT.into(), Value::Caught(Arc::new(error)));
+                scopes.push(scope);
+                let result = self.block(&catch.body, scopes);
+                scopes.pop();
+                return result;
+            }
             Stmt::Continue { .. } => return Ok(Flow::Continue),
             Stmt::Return { value, .. } => {
                 let value = match value {
@@ -500,7 +590,13 @@ impl Interp {
             Expr::Float(x, _) => Ok(Value::Float(*x)),
             Expr::Tuple { items, .. } => Ok(Value::Tuple(self.args(items, scopes)?)),
             Expr::Char(c, _) => Ok(Value::Char(*c)),
-            Expr::Cast { to, expr, pos } => cast(self.expr(expr, scopes)?, to, *pos),
+            Expr::Cast { to, expr, pos } => match self.expr(expr, scopes)? {
+                Value::Nil if !matches!(to, Type::Optional(_) | Type::Nil) => {
+                    Err(self.error("nil", format!("nil cannot be cast to {to}"), *pos))
+                }
+                value => cast(value, to, *pos),
+            },
+            Expr::Nil(_) => Ok(Value::Nil),
             Expr::Str(s, _) => Ok(Value::Str(s.clone())),
             Expr::Bool(b, _) => Ok(Value::Bool(*b)),
             Expr::Var { name, pos } => match scopes.iter().rev().find_map(|s| s.get(name)) {
@@ -591,6 +687,8 @@ impl Interp {
 /// `(T) value`. The checker allows only the casts handled here.
 fn cast(value: Value, to: &Type, pos: Pos) -> Result<Value, RuntimeError> {
     let out = match (value, to) {
+        (v, Type::Optional(inner)) if !matches!(v, Value::Nil) => return cast(v, inner, pos),
+        (Value::Nil, Type::Optional(_) | Type::Nil) => Value::Nil,
         (v @ Value::Int(_), Type::Int)
         | (v @ Value::Float(_), Type::Float)
         | (v @ Value::Char(_), Type::Char)
@@ -626,6 +724,7 @@ fn int_to_char(n: i64, pos: Pos) -> Result<char, RuntimeError> {
         .ok()
         .and_then(char::from_u32)
         .ok_or_else(|| RuntimeError {
+            thrown: None,
             msg: format!("{n} is not a character"),
             pos,
         })
@@ -634,6 +733,7 @@ fn int_to_char(n: i64, pos: Pos) -> Result<char, RuntimeError> {
 fn binary(op: BinaryOp, l: Value, r: Value, pos: Pos) -> Result<Value, RuntimeError> {
     use BinaryOp::*;
     let overflow = || RuntimeError {
+        thrown: None,
         msg: "integer overflow".into(),
         pos,
     };

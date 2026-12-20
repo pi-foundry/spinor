@@ -91,6 +91,10 @@ The rules in short:
 - **Types:** `int`, `float`, `char`, `bool`, `string`, `chan T`, structs
   and tuples. Numbers convert as in C, and casts like `(int) x` do the
   rest. A function can return a tuple: `int q, int r = divmod(a, b);`.
+- **nil and exceptions:** only an optional type such as `int?` or `Node?`
+  can hold `nil`. `throw` takes any value and `catch` picks it by its
+  type, in the style of early C++. Runtime errors arrive as the built-in
+  `struct Error { string area; string msg; }`.
 - **Values everywhere:** assigning, passing, `spin` arguments and channel
   sends all make copies. Only channels are shared. So spins on different
   threads never share data they could both change.

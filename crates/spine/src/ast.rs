@@ -23,6 +23,10 @@ pub enum Type {
     Struct(String),
     /// `(int, string)`: two or more values together.
     Tuple(Vec<Type>),
+    /// `T?`: a `T`, or `nil`.
+    Optional(Box<Type>),
+    /// The type of `nil`, whose only value is `nil`.
+    Nil,
 }
 
 impl fmt::Display for Type {
@@ -35,6 +39,8 @@ impl fmt::Display for Type {
             Type::Str => f.write_str("string"),
             Type::Chan(elem) => write!(f, "chan {elem}"),
             Type::Struct(name) => f.write_str(name),
+            Type::Optional(inner) => write!(f, "{inner}?"),
+            Type::Nil => f.write_str("nil"),
             Type::Tuple(items) => {
                 f.write_str("(")?;
                 for (i, t) in items.iter().enumerate() {
@@ -123,6 +129,19 @@ pub enum Stmt {
     Break {
         pos: Pos,
     },
+    /// `throw value;`, or `throw;` inside a catch to throw the same value
+    /// again. The checker fills in `ty`, the thrown value's type.
+    Throw {
+        value: Option<Expr>,
+        ty: Option<Type>,
+        pos: Pos,
+    },
+    /// `try { ... } catch (T e) { ... } catch (...) { ... }`
+    Try {
+        body: Vec<Stmt>,
+        catches: Vec<Catch>,
+        pos: Pos,
+    },
     Continue {
         pos: Pos,
     },
@@ -145,6 +164,15 @@ pub enum Stmt {
     },
     Expr(Expr),
     Block(Vec<Stmt>),
+}
+
+/// One `catch` of a `try`. `ty` is `None` for `catch (...)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Catch {
+    pub ty: Option<Type>,
+    pub name: Option<String>,
+    pub body: Vec<Stmt>,
+    pub pos: Pos,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -217,6 +245,7 @@ pub enum Expr {
     Char(char, Pos),
     Str(Arc<str>, Pos),
     Bool(bool, Pos),
+    Nil(Pos),
     Var {
         name: String,
         pos: Pos,
@@ -282,7 +311,8 @@ impl Expr {
             | Expr::Float(_, pos)
             | Expr::Char(_, pos)
             | Expr::Str(_, pos)
-            | Expr::Bool(_, pos) => *pos,
+            | Expr::Bool(_, pos)
+            | Expr::Nil(pos) => *pos,
         }
     }
 }

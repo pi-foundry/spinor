@@ -6,14 +6,17 @@
 //! program  = (struct | function)*
 //! struct   = "struct" Name "{" (type name ";")* "}"
 //! function = "func" name "(" (name type ("," name type)*)? ")" type? block
-//! type     = "int" | "float" | "char" | "bool" | "string" | "chan" type | Name
-//!          | "(" type ("," type)+ ")"
+//! type     = base "?"?
+//! base     = "int" | "float" | "char" | "bool" | "string" | "nil" | "chan" type
+//!          | Name | "(" type ("," type)+ ")"
 //! block    = "{" stmt* "}"
 //! stmt     = simple ";"
 //!          | "if" "(" expr ")" block ("else" (block | if))?
 //!          | "while" "(" expr ")" block | "return" expr? ";"
 //!          | "for" "(" simple? ";" expr? ";" simple? ")" block
 //!          | "break" ";" | "continue" ";"
+//!          | "try" block ("catch" "(" (type name | "...") ")" block)+
+//!          | "throw" expr? ";"
 //!          | "spin" call ";" | "yield" ";" | block
 //! simple   = type name ("=" expr)? | type name ("," type name)+ "=" expr
 //!          | place "=" expr | expr "<-" expr | expr
@@ -23,10 +26,9 @@
 //! eq       = cmp (("==" | "!=") cmp)*;  cmp = shift (("<" | "<=" | ">" | ">=") shift)*
 //! shift    = sum (("<<" | ">>") sum)*
 //! sum      = term (("+" | "-") term)*;  term = unary (("*" | "/" | "%") unary)*
-//! unary    = ("!" | "-" | "~" | "<-") unary | "(" scalar ")" unary | postfix
-//! scalar   = "int" | "float" | "char" | "bool" | "string"
+//! unary    = ("!" | "-" | "~" | "<-") unary | "(" type ")" unary | postfix
 //! postfix  = primary ("." field)*
-//! primary  = INT | FLOAT | CHAR | STRING | "true" | "false" | name | call | "chan" "(" expr ")"
+//! primary  = INT | FLOAT | CHAR | STRING | "true" | "false" | "nil" | name | call | "chan" "(" expr ")"
 //!          | Name "{" (name ":" expr ("," name ":" expr)* ","?)? "}" | "(" expr ")"
 //!          | "(" expr ("," expr)+ ")"
 //! ```
@@ -170,6 +172,8 @@ impl Parser {
             // A type keyword can only start a declaration, so a missing
             // name gets a clear error.
             Tok::IntType | Tok::FloatType | Tok::CharType | Tok::BoolType | Tok::StringType => true,
+            // `nil n;` declares a variable of the nil type.
+            Tok::Nil => matches!(self.peek_at(1), Tok::Ident(_) | Tok::Question),
             // `chan int c` and `chan (int, int) c` are types; `chan(0)` is
             // the constructor.
             Tok::Chan => {
@@ -188,10 +192,22 @@ impl Parser {
 
     /// If a type starts `k` tokens ahead, how many tokens ahead it ends.
     fn skip_type(&self, k: usize) -> Option<usize> {
+        let end = self.skip_base_type(k)?;
+        Some(if self.peek_at(end) == &Tok::Question {
+            end + 1
+        } else {
+            end
+        })
+    }
+
+    fn skip_base_type(&self, k: usize) -> Option<usize> {
         match self.peek_at(k) {
-            Tok::IntType | Tok::FloatType | Tok::CharType | Tok::BoolType | Tok::StringType => {
-                Some(k + 1)
-            }
+            Tok::IntType
+            | Tok::FloatType
+            | Tok::CharType
+            | Tok::BoolType
+            | Tok::StringType
+            | Tok::Nil => Some(k + 1),
             Tok::Chan => self.skip_type(k + 1),
             Tok::Ident(name) if is_capitalized(name) => Some(k + 1),
             Tok::LParen => {
@@ -207,10 +223,23 @@ impl Parser {
         }
     }
 
+    /// A type, with `?` for an optional one (`int?`, `Point?`).
     fn ty(&mut self) -> PResult<Type> {
+        let ty = self.base_type()?;
+        if self.eat(&Tok::Question) {
+            if self.peek() == &Tok::Question {
+                return Err(self.error("a type takes one `?`".into()));
+            }
+            return Ok(Type::Optional(Box::new(ty)));
+        }
+        Ok(ty)
+    }
+
+    fn base_type(&mut self) -> PResult<Type> {
         let pos = self.pos();
         let ty = match self.peek().clone() {
             Tok::IntType => Type::Int,
+            Tok::Nil => Type::Nil,
             Tok::FloatType => Type::Float,
             Tok::CharType => Type::Char,
             Tok::BoolType => Type::Bool,
@@ -336,6 +365,21 @@ impl Parser {
                 Ok(Stmt::While { cond, body })
             }
             Tok::For => self.for_stmt(),
+            Tok::Try => self.try_stmt(),
+            Tok::Throw => {
+                self.advance();
+                let value = if self.peek() == &Tok::Semi {
+                    None
+                } else {
+                    Some(self.expr()?)
+                };
+                self.expect(Tok::Semi, "after `throw`")?;
+                Ok(Stmt::Throw {
+                    value,
+                    ty: None,
+                    pos,
+                })
+            }
             Tok::Break => {
                 self.advance();
                 self.expect(Tok::Semi, "after `break`")?;
@@ -444,6 +488,37 @@ impl Parser {
             });
         }
         Ok(Stmt::Expr(expr))
+    }
+
+    /// `try { ... } catch (T name) { ... } ... catch (...) { ... }`
+    fn try_stmt(&mut self) -> PResult<Stmt> {
+        let pos = self.expect(Tok::Try, "")?;
+        let body = self.block()?;
+        let mut catches = Vec::new();
+        while self.peek() == &Tok::Catch {
+            let pos = self.pos();
+            self.advance();
+            self.expect(Tok::LParen, "after `catch`")?;
+            let (ty, name) = if self.eat(&Tok::Ellipsis) {
+                (None, None)
+            } else {
+                let ty = self.ty()?;
+                let name = self.name("for the caught value")?;
+                (Some(ty), Some(name))
+            };
+            self.expect(Tok::RParen, "after the caught type")?;
+            let body = self.block()?;
+            catches.push(Catch {
+                ty,
+                name,
+                body,
+                pos,
+            });
+        }
+        if catches.is_empty() {
+            return Err(self.error("expected `catch` after the `try` block".into()));
+        }
+        Ok(Stmt::Try { body, catches, pos })
     }
 
     /// `for (init; cond; step) { ... }`, with each part optional.
@@ -628,12 +703,13 @@ impl Parser {
         })
     }
 
-    /// `(int)`, `(float)`, `(char)`, `(bool)` or `(string)` starts a cast.
+    /// `(int)`, `(float)`, `(Point)`, `(string)` and the like start a cast:
+    /// a type alone in parentheses.
     fn at_cast(&self) -> bool {
-        matches!(
-            self.peek_at(1),
-            Tok::IntType | Tok::FloatType | Tok::CharType | Tok::BoolType | Tok::StringType
-        ) && self.peek_at(2) == &Tok::RParen
+        // `(nil)` alone is the value nil in parentheses.
+        self.skip_type(1).is_some_and(|k| {
+            self.peek_at(k) == &Tok::RParen && !(k == 2 && self.peek_at(1) == &Tok::Nil)
+        })
     }
 
     fn postfix(&mut self) -> PResult<Expr> {
@@ -659,6 +735,7 @@ impl Parser {
             Tok::Char(c) => Expr::Char(c, pos),
             Tok::Str(s) => Expr::Str(Arc::from(s.as_str()), pos),
             Tok::True => Expr::Bool(true, pos),
+            Tok::Nil => Expr::Nil(pos),
             Tok::False => Expr::Bool(false, pos),
             Tok::Chan => {
                 // `chan(n)` makes a channel; its type comes from the context.
@@ -878,5 +955,27 @@ mod tests {
             err.msg,
             "expected `;` after the first part of `for`, found `)`"
         );
+    }
+
+    #[test]
+    fn try_catch_and_optional_types() {
+        let stmts = body("try { throw 1; } catch (int i) { throw; } catch (...) { }");
+        let Stmt::Try { catches, .. } = &stmts[0] else {
+            panic!("not a try: {stmts:?}")
+        };
+        assert_eq!(catches.len(), 2);
+        assert_eq!(catches[0].ty, Some(Type::Int));
+        assert_eq!(catches[0].name.as_deref(), Some("i"));
+        assert_eq!(catches[1].ty, None);
+
+        let stmts = body("int? x = nil;");
+        let Stmt::Decl { ty, value, .. } = &stmts[0] else {
+            panic!("not a declaration: {stmts:?}")
+        };
+        assert_eq!(*ty, Type::Optional(Box::new(Type::Int)));
+        assert!(matches!(value, Some(Expr::Nil(_))));
+
+        assert!(parse("func main() { try { } }").is_err());
+        assert!(parse("func main() { int?? x; }").is_err());
     }
 }

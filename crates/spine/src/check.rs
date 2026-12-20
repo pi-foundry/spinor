@@ -64,7 +64,17 @@ pub fn check(program: &mut Program) -> Result<(), Vec<CheckError>> {
         scopes: Vec::new(),
         errors: Vec::new(),
         loops: 0,
+        catches: 0,
     };
+    // The built-in `Error` struct, thrown by runtime errors and the stdlib.
+    if let Some(s) = program.structs.iter().find(|s| s.name == "Error") {
+        c.err(
+            s.pos,
+            "`Error` is a built-in struct: `struct Error { string area; string msg; }`",
+        );
+    }
+    program.structs.retain(|s| s.name != "Error");
+    program.structs.insert(0, error_struct());
     c.declare(program);
     for f in &mut program.functions {
         c.function(f);
@@ -86,6 +96,8 @@ struct Checker {
     errors: Vec<CheckError>,
     /// How many loops enclose the statement being checked.
     loops: usize,
+    /// How many catch blocks enclose it (`throw;` needs one).
+    catches: usize,
 }
 
 impl Checker {
@@ -165,6 +177,15 @@ impl Checker {
                     self.known_type(t, pos);
                 }
             }
+            Type::Optional(inner) => {
+                if matches!(**inner, Type::Nil | Type::Optional(_)) {
+                    self.err(
+                        pos,
+                        format!("`{ty}` is not a type: `?` goes after a plain type"),
+                    );
+                }
+                self.known_type(inner, pos);
+            }
             Type::Struct(name) if !self.structs.contains_key(name) => {
                 self.err(pos, format!("unknown type `{name}`"))
             }
@@ -200,6 +221,7 @@ impl Checker {
             Type::Int | Type::Float | Type::Char | Type::Bool | Type::Str => true,
             Type::Chan(_) => false,
             Type::Tuple(items) => items.iter().all(|t| self.has_zero(t)),
+            Type::Optional(_) | Type::Nil => true,
             // An unknown struct is reported elsewhere; don't add a second error.
             Type::Struct(name) => self
                 .structs
@@ -224,6 +246,7 @@ impl Checker {
     fn function(&mut self, f: &mut Function) {
         self.scopes = vec![HashMap::new()];
         self.loops = 0;
+        self.catches = 0;
         for p in &f.params {
             self.define(&p.name, p.ty.clone(), f.pos);
         }
@@ -245,6 +268,46 @@ impl Checker {
         }
     }
 
+    /// `x != nil` or `x == nil` (either way round) on an optional local
+    /// variable: its name, its plain type, and whether the test is `!=`.
+    fn nil_check(&self, cond: &Expr) -> Option<(String, Type, bool)> {
+        let Expr::Binary {
+            op: op @ (BinaryOp::Ne | BinaryOp::Eq),
+            left,
+            right,
+            ..
+        } = cond
+        else {
+            return None;
+        };
+        let name = match (&**left, &**right) {
+            (Expr::Var { name, .. }, Expr::Nil(_)) | (Expr::Nil(_), Expr::Var { name, .. }) => name,
+            _ => return None,
+        };
+        match self.lookup(name)? {
+            Type::Optional(inner) => Some((name.clone(), (**inner).clone(), *op == BinaryOp::Ne)),
+            _ => None,
+        }
+    }
+
+    /// A block in which `narrow` (a variable and its plain type) is known
+    /// not to be nil.
+    fn narrowed_block(
+        &mut self,
+        stmts: &mut [Stmt],
+        ret: &Option<Type>,
+        narrow: Option<(String, Type)>,
+    ) {
+        match narrow {
+            Some((name, ty)) => {
+                self.scopes.push(HashMap::from([(name, ty)]));
+                self.block(stmts, ret);
+                self.scopes.pop();
+            }
+            None => self.block(stmts, ret),
+        }
+    }
+
     fn loop_body(&mut self, body: &mut [Stmt], ret: &Option<Type>) {
         self.loops += 1;
         self.block(body, ret);
@@ -255,6 +318,18 @@ impl Checker {
         self.scopes.push(HashMap::new());
         for stmt in stmts {
             self.stmt(stmt, ret);
+            // After `if (x == nil) { ...return; }`, `x` is not nil for the
+            // rest of the block.
+            if let Stmt::If {
+                cond,
+                then,
+                otherwise: None,
+            } = stmt
+                && terminates(then)
+                && let Some((name, inner, false)) = self.nil_check(cond)
+            {
+                self.scopes.last_mut().expect("a scope").insert(name, inner);
+            }
         }
         self.scopes.pop();
     }
@@ -298,9 +373,17 @@ impl Checker {
                 otherwise,
             } => {
                 self.expect(cond, &Type::Bool);
-                self.block(then, ret);
+                // `if (x != nil)`: inside, the optional variable `x` is a
+                // plain value; `if (x == nil)` does the same for `else`.
+                let narrow = self.nil_check(cond);
+                let (then_narrow, else_narrow) = match narrow {
+                    Some((name, inner, true)) => (Some((name, inner)), None),
+                    Some((name, inner, false)) => (None, Some((name, inner))),
+                    None => (None, None),
+                };
+                self.narrowed_block(then, ret, then_narrow);
                 if let Some(otherwise) = otherwise {
-                    self.block(otherwise, ret);
+                    self.narrowed_block(otherwise, ret, else_narrow);
                 }
             }
             Stmt::While { cond, body } => {
@@ -326,6 +409,46 @@ impl Checker {
                 }
                 self.loop_body(body, ret);
                 self.scopes.pop();
+            }
+            Stmt::Throw { value, ty, pos } => match value {
+                Some(value) => {
+                    *ty = self.value(value, None);
+                }
+                None if self.catches == 0 => {
+                    self.err(
+                        *pos,
+                        "`throw;` (throw again) is only allowed inside a catch",
+                    );
+                }
+                None => {}
+            },
+            Stmt::Try { body, catches, .. } => {
+                self.block(body, ret);
+                let mut seen: Vec<Type> = Vec::new();
+                let count = catches.len();
+                for (i, catch) in catches.iter_mut().enumerate() {
+                    match &catch.ty {
+                        None if i + 1 < count => {
+                            self.err(catch.pos, "`catch (...)` must be the last catch")
+                        }
+                        None => {}
+                        Some(t) => {
+                            self.known_type(t, catch.pos);
+                            if seen.contains(t) {
+                                self.err(catch.pos, format!("{} is already caught above", a(t)));
+                            }
+                            seen.push(t.clone());
+                        }
+                    }
+                    self.scopes.push(HashMap::new());
+                    if let (Some(t), Some(name)) = (&catch.ty, &catch.name) {
+                        self.define(name, t.clone(), catch.pos);
+                    }
+                    self.catches += 1;
+                    self.block(&mut catch.body, ret);
+                    self.catches -= 1;
+                    self.scopes.pop();
+                }
             }
             Stmt::Break { pos } if self.loops == 0 => {
                 self.err(*pos, "`break` is only allowed inside a loop");
@@ -379,6 +502,15 @@ impl Checker {
     }
 
     fn field_type(&mut self, ty: &Type, field: &str, pos: Pos) -> Option<Type> {
+        if let Type::Optional(inner) = ty {
+            self.err(
+                pos,
+                format!(
+                    "this {ty} may be nil: check it with `!= nil` first, or cast it with `({inner}) ...`"
+                ),
+            );
+            return None;
+        }
         if let Type::Tuple(items) = ty {
             let part = field.parse::<usize>().ok().and_then(|i| items.get(i));
             if part.is_none() {
@@ -413,6 +545,27 @@ impl Checker {
             // C's quiet conversions: an int where a float is wanted, a
             // char where an int is wanted.
             Some(Ty::Of(got)) if widens(&got, want) => cast_in_place(expr, want.clone()),
+            // A plain value or nil where an optional one is wanted.
+            Some(Ty::Of(got)) if fits_optional(&got, want) => {
+                if let (Type::Optional(inner), false) = (want, got == Type::Nil)
+                    && got != **inner
+                {
+                    cast_in_place(expr, (**inner).clone());
+                }
+            }
+            Some(Ty::Of(Type::Nil)) => self.err(
+                pos,
+                format!(
+                    "expected {}, found nil (only an optional type such as `{want}?` can hold nil)",
+                    a(want)
+                ),
+            ),
+            Some(Ty::Of(Type::Optional(inner))) if *inner == *want => self.err(
+                pos,
+                format!(
+                    "this {want}? may be nil: check it with `!= nil` first, or cast it with `({want}) ...`"
+                ),
+            ),
             Some(Ty::Of(got)) if cast_allowed(&got, want) && is_number(want) => self.err(
                 pos,
                 format!(
@@ -450,6 +603,7 @@ impl Checker {
             Expr::Char(..) => Type::Char,
             Expr::Str(..) => Type::Str,
             Expr::Bool(..) => Type::Bool,
+            Expr::Nil(_) => Type::Nil,
             Expr::Var { name, pos } => match self.lookup(name) {
                 Some(t) => t.clone(),
                 None => {
@@ -560,6 +714,19 @@ impl Checker {
                         if l != r {
                             if is_number(&l) && is_number(&r) {
                                 self.promote(left, &l, right, &r);
+                            } else if fits_optional(&r, &l) || fits_optional(&l, &r) {
+                                // `x == nil`, `x != 5` with an optional `x`;
+                                // `x == 1` with a `float?` compares 1.0.
+                                if let Type::Optional(inner) = &l
+                                    && widens(&r, inner)
+                                {
+                                    cast_in_place(right, (**inner).clone());
+                                }
+                                if let Type::Optional(inner) = &r
+                                    && widens(&l, inner)
+                                {
+                                    cast_in_place(left, (**inner).clone());
+                                }
                             } else {
                                 self.err(pos, format!("cannot compare {} with {}", a(&l), a(&r)));
                             }
@@ -818,9 +985,34 @@ fn widens(from: &Type, to: &Type) -> bool {
     )
 }
 
+/// Whether a value of type `got` can be stored in the optional type
+/// `want`: nil, or a plain value (with C's quiet conversions).
+fn fits_optional(got: &Type, want: &Type) -> bool {
+    let Type::Optional(inner) = want else {
+        return false;
+    };
+    *got == Type::Nil || got == &**inner || widens(got, inner)
+}
+
+/// The built-in `struct Error { string area; string msg; }`.
+pub fn error_struct() -> StructDef {
+    StructDef {
+        name: "Error".into(),
+        fields: vec![("area".into(), Type::Str), ("msg".into(), Type::Str)],
+        pos: Pos { line: 0, col: 0 },
+    }
+}
+
 /// Casts `(T) x` that Spine allows: between numbers, a bool to an int,
-/// and any simple value to a string.
+/// any simple value to a string, and an optional value to its plain type
+/// (which throws if it is nil).
 fn cast_allowed(from: &Type, to: &Type) -> bool {
+    if let Type::Optional(inner) = from {
+        return cast_allowed(inner, to);
+    }
+    if let Type::Optional(inner) = to {
+        return cast_allowed(from, inner);
+    }
     from == to
         || (is_number(from) && is_number(to))
         || (*from == Type::Bool && *to == Type::Int)
@@ -840,7 +1032,10 @@ fn cast_in_place(expr: &mut Expr, to: Type) {
 
 fn terminates(stmts: &[Stmt]) -> bool {
     match stmts.last() {
-        Some(Stmt::Return { .. }) => true,
+        Some(Stmt::Return { .. } | Stmt::Throw { .. }) => true,
+        Some(Stmt::Try { body, catches, .. }) => {
+            terminates(body) && catches.iter().all(|c| terminates(&c.body))
+        }
         Some(Stmt::Block(inner)) => terminates(inner),
         Some(Stmt::If {
             then,
@@ -871,6 +1066,7 @@ fn breaks(stmts: &[Stmt]) -> bool {
         Stmt::If {
             then, otherwise, ..
         } => breaks(then) || otherwise.as_deref().is_some_and(breaks),
+        Stmt::Try { body, catches, .. } => breaks(body) || catches.iter().any(|c| breaks(&c.body)),
         _ => false,
     })
 }
@@ -1147,6 +1343,80 @@ mod tests {
         assert_eq!(
             errors("struct S { (int, S) loop; } func main() { return; }"),
             vec!["struct `S` contains itself; structs are values, so it would be infinite"]
+        );
+    }
+
+    #[test]
+    fn exceptions_early_cpp_style() {
+        let good = r#"
+            struct Bad { int code; }
+            func f(n int) int {
+                if (n < 0) { throw Bad{code: n}; }
+                throw "always";
+            }
+            func main() {
+                try { f(1); } catch (Bad b) { print(b.code); } catch (Error e) { print(e.msg); }
+                catch (...) { try { f(2); } catch (string s) { throw; } }
+                return;
+            }"#;
+        assert_eq!(errors(good), Vec::<String>::new());
+        assert_eq!(
+            errors("func main() { throw; }"),
+            vec!["`throw;` (throw again) is only allowed inside a catch"]
+        );
+        assert_eq!(
+            errors("func main() { try { } catch (...) { } catch (int i) { } return; }"),
+            vec!["`catch (...)` must be the last catch"]
+        );
+        assert_eq!(
+            errors("func main() { try { } catch (int i) { } catch (int j) { } return; }"),
+            vec!["an int is already caught above"]
+        );
+        assert_eq!(
+            errors("struct Error { int x; } func main() { return; }"),
+            vec!["`Error` is a built-in struct: `struct Error { string area; string msg; }`"]
+        );
+        // A try counts as an ending only if every part ends.
+        assert_eq!(
+            errors(
+                "func f() int { try { return 1; } catch (...) { throw; } } func main() { return; }"
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            errors("func f() int { try { return 1; } catch (...) { } } func main() { return; }"),
+            vec!["function `f` must end with `return` (an int) on every path"]
+        );
+    }
+
+    #[test]
+    fn nil_only_in_optional_types() {
+        let good = r#"
+            struct Node { int v; Node? next; }
+            func count(n Node?) int {
+                if (n == nil) { return 0; }
+                return 1 + count(n.next);
+            }
+            func main() {
+                int? a = 1;
+                float? f = 2;
+                int? none;
+                if (a != nil) { print(a + 1); } else { print(none); }
+                print(f == 2, a == nil, (int) none, count(Node{v: 1}));
+                return;
+            }"#;
+        assert_eq!(errors(good), Vec::<String>::new());
+        assert_eq!(
+            errors("func main() { int x = nil; return; }"),
+            vec!["expected an int, found nil (only an optional type such as `int?` can hold nil)"]
+        );
+        assert_eq!(
+            errors("func main() { int? x = 1; int y = x; return; }"),
+            vec!["this int? may be nil: check it with `!= nil` first, or cast it with `(int) ...`"]
+        );
+        assert_eq!(
+            errors("struct P { int x; } func main() { P? p; print(p.x); return; }"),
+            vec!["this P? may be nil: check it with `!= nil` first, or cast it with `(P) ...`"]
         );
     }
 }
