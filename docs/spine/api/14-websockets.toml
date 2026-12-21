@@ -1,0 +1,138 @@
+title = "WebSockets"
+intro = '''
+Two-way messages between a browser and the program. The server side is
+axum's WebSocket upgrade; the client is
+[tokio-tungstenite](https://crates.io/crates/tokio-tungstenite). A route
+with the method `"WS"` brings WebSocket requests to the program, which
+accepts them with `ws_accept`.
+
+Each socket has two queues of 64 messages. When the program reads too
+slowly, the socket stops reading, so the client slows down. When a client
+reads too slowly and 64 messages wait for it, the socket is closed and
+`ws_send` returns `false`, so one slow browser cannot hold up a broadcast.
+'''
+
+[[type]]
+name = "WebSocket"
+description = "An open WebSocket. Copies refer to the same socket."
+
+[[type]]
+name = "WsMessage"
+description = "One message: `text` for a text message, or `bytes` (values 0 to 255) with `binary` true for a binary one."
+
+[[function]]
+name = "ws_accept"
+summary = "Accept a WebSocket request"
+description = "Accepts a request that arrived on a `\"WS\"` route. To refuse one, answer it with `respond` instead."
+params = [["req", "The request; its `websocket` field is true."]]
+returns = "The open `WebSocket`."
+errors = "Throws an `Error` with area `\"websocket\"` if the request is not a WebSocket request or was already answered."
+
+[[function.example]]
+title = "An echo server and its client"
+code = '''
+func echo(ws WebSocket) {
+    for (WsMessage m in ws_messages(ws)) {
+        ws_send(ws, "you said: " + m.text);
+    }
+    return;
+}
+
+func serve(requests chan HttpRequest) {
+    for (HttpRequest r in requests) {
+        spin echo(ws_accept(r));
+    }
+    return;
+}
+
+func main() {
+    HttpServer s = http_server("127.0.0.1:0");
+    http_route(s, "WS", "/echo");
+    spin serve(http_start(s));
+
+    WebSocket ws = ws_connect("ws://" + http_address(s) + "/echo");
+    chan WsMessage inbox = ws_messages(ws);
+    ws_send(ws, "hi");
+    WsMessage m = <-inbox;
+    print(m.text);
+    ws_close(ws);
+    http_stop(s, 1000);
+    return;
+}
+'''
+output = '''
+you said: hi
+'''
+see = ["ws_messages", "ws_send", "http_route"]
+
+[[function]]
+name = "ws_connect"
+summary = "Connect to a WebSocket server"
+description = "A client, for tests and tools. Only `ws://` is supported for now."
+params = [["url", "A `ws://` URL."]]
+returns = "The open `WebSocket`."
+errors = "Throws an `Error` with area `\"websocket\"` if the connection fails."
+see = ["ws_accept", "ws_messages"]
+
+[[function]]
+name = "ws_messages"
+summary = "The channel of arriving messages"
+description = "Read it with a `for` loop, which ends when the socket closes. Call it once per socket and keep the channel."
+params = [["ws", "The socket."]]
+returns = "A `chan WsMessage`."
+see = ["ws_send", "ws_accept"]
+
+[[function]]
+name = "ws_send"
+summary = "Send a text message"
+description = "Queues the message and returns at once."
+params = [
+  ["ws", "The socket."],
+  ["text", "The message."],
+]
+returns = "`true`, or `false` if the socket is closed or was cut off for reading too slowly."
+
+[[function.example]]
+title = "Dropping members that went away"
+code = '''
+func broadcast(members dict int WebSocket, text string) dict int WebSocket {
+    dict int WebSocket still = {};
+    for ((int, WebSocket) m in items(members)) {
+        if (ws_send(m.1, text)) {
+            still[m.0] = m.1;
+        }
+    }
+    return still;
+}
+
+func main() {
+    return;
+}
+'''
+see = ["ws_send_bytes", "ws_id"]
+
+[[function]]
+name = "ws_send_bytes"
+summary = "Send a binary message"
+params = [
+  ["ws", "The socket."],
+  ["bytes", "The message, as a `list int` of values from 0 to 255."],
+]
+returns = "`true`, or `false` if the socket is closed."
+see = ["ws_send"]
+
+[[function]]
+name = "ws_close"
+summary = "Close a WebSocket"
+description = "After this, `ws_send` returns `false` and the `ws_messages` channel closes."
+params = [["ws", "The socket."]]
+returns = "Nothing."
+see = ["ws_accept"]
+
+[[function]]
+name = "ws_id"
+summary = "A number for a WebSocket"
+description = "Unique among the sockets of a run: a handy dict key for a list of chat members."
+params = [["ws", "The socket."]]
+returns = "A number above 0."
+see = ["ws_send"]

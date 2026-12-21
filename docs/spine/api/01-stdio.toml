@@ -1,0 +1,194 @@
+title = "Input and output"
+intro = '''
+From C's `<stdio.h>`. `printf` and `scanf` follow the C standard: the same
+conversions (`%d %i %u %o %x %X %f %F %e %E %g %G %a %A %c %s`, and for
+`scanf` also `%[...]` and `%n`), flags, widths, precisions and `*`.
+
+When the format is a string literal, the checker matches every conversion
+with its value, so `printf("%d", "x")` is a compile error. A format made at
+run time is checked when it runs, and a mismatch throws an `Error`. The
+conversions `%d %i %u %o %x %X %c` take an `int` or a `char`, the float
+conversions take a `float`, and `%s` takes a `string`.
+
+The constant `EOF` (`-1`) is what `getchar` and `scanf` give at the end of
+input. The `File` versions (`fprintf`, `fgets` ...) are under
+[Files and folders](files.md).
+'''
+
+[[function]]
+name = "printf"
+summary = "Print formatted text"
+description = '''
+Writes `format` to standard output, with each conversion (`%d`, `%s` ...)
+replaced by the next value, exactly as C's `printf` does. No newline is
+added: end the format with `\n`.
+'''
+params = [
+  ["format", "The text, with one conversion for each value."],
+  ["args", "The values, one for each conversion."],
+]
+returns = "The number of bytes written."
+errors = "A format made at run time that does not match its values throws an `Error` with area `\"format\"`. With a literal format, the mismatch is a compile error."
+
+[[function.example]]
+title = "Widths, precision and alignment"
+code = '''
+int n = printf("%5.2f|%-4d|%s\n", 3.14159, 42, "ok");
+printf("%d bytes\n", n);
+'''
+output = '''
+ 3.14|42  |ok
+14 bytes
+'''
+see = ["sprintf", "fprintf", "print"]
+
+[[function]]
+name = "sprintf"
+summary = "Format text into a string"
+description = '''
+Formats like `printf`, but returns the text instead of printing it. Unlike
+C, there is no buffer to pass and no way to overflow one.
+'''
+params = [
+  ["format", "The text, with one conversion for each value."],
+  ["args", "The values, one for each conversion."],
+]
+returns = "The formatted text."
+errors = "As for `printf`."
+
+[[function.example]]
+code = '''
+string s = sprintf("%05d %x %o %e", 42, 255, 8, 1234.5);
+print(s);
+'''
+output = '''
+00042 ff 10 1.234500e+03
+'''
+see = ["printf"]
+
+[[function]]
+name = "scanf"
+summary = "Read formatted input into variables"
+description = '''
+Reads standard input as C's `scanf` does, storing each converted value in
+the next variable. The variables may be written with `&` in front, as in
+C, so C lines paste unchanged: `scanf("%d", &n)` and `scanf("%d", n)` do
+the same. This is the only place Spine allows `&`.
+
+The integer conversions and `%n` store into an `int`, the float
+conversions into a `float`, `%c` into a `char` (or a `string` with a width,
+like `%3c`), and `%s` and `%[...]` into a `string`.
+'''
+params = [
+  ["format", "What to read, with one conversion for each variable."],
+  ["vars", "The variables to fill."],
+]
+returns = "How many variables were stored, or `EOF` (-1) if the input ended before the first one."
+errors = "A conversion that does not suit its variable is a compile error, or an `Error` with area `\"format\"` for a format made at run time."
+
+[[function.example]]
+title = "Reading numbers until the input ends"
+code = '''
+int n = 0;
+int total = 0;
+while (scanf("%d", &n) == 1) {
+    total = total + n;
+}
+print("total:", total);
+'''
+input = '''
+3 4
+5
+'''
+output = '''
+total: 12
+'''
+see = ["sscanf", "fscanf", "getchar"]
+
+[[function]]
+name = "sscanf"
+summary = "Read formatted values from a string"
+description = "Works like `scanf`, reading the string `s` instead of standard input."
+params = [
+  ["s", "The text to read."],
+  ["format", "What to read, with one conversion for each variable."],
+  ["vars", "The variables to fill."],
+]
+returns = "How many variables were stored, or `EOF` (-1) if `s` ended before the first one."
+errors = "As for `scanf`."
+
+[[function.example]]
+code = '''
+int count = 0;
+string fruit = "";
+float price = 0.0;
+int got = sscanf("12 apples 2.5", "%d %s %f", &count, &fruit, &price);
+print(got, count, fruit, price);
+'''
+output = '''
+3 12 apples 2.5
+'''
+see = ["scanf", "atoi", "strtol"]
+
+[[function]]
+name = "getchar"
+summary = "Read one character"
+description = "Reads the next character of standard input, as C's `getchar` does."
+returns = "The character's code as an `int`, or `EOF` (-1) at the end of the input. Write `(char) c` to use it as a `char`."
+
+[[function.example]]
+title = "Counting lines"
+code = '''
+int lines = 0;
+int c = getchar();
+while (c != EOF) {
+    if (c == '\n') {
+        lines = lines + 1;
+    }
+    c = getchar();
+}
+print(lines, "lines");
+'''
+input = '''
+one
+two
+three
+'''
+output = '''
+3 lines
+'''
+see = ["putchar", "fgetc", "scanf"]
+
+[[function]]
+name = "putchar"
+summary = "Write one character"
+description = "Writes the character `c` to standard output."
+params = [["c", "The character to write."]]
+returns = "The character's code as an `int`."
+
+[[function.example]]
+code = '''
+putchar('o');
+putchar('k');
+putchar('\n');
+'''
+output = '''
+ok
+'''
+see = ["getchar", "fputc", "puts"]
+
+[[function]]
+name = "puts"
+summary = "Write a line"
+description = "Writes `s` and a newline to standard output."
+params = [["s", "The text to write."]]
+returns = "A non-negative number, as in C."
+
+[[function.example]]
+code = '''
+puts("Hello, Spine");
+'''
+output = '''
+Hello, Spine
+'''
+see = ["print", "printf", "fputs"]

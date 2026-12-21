@@ -1,0 +1,249 @@
+title = "Time zones and RFC 3339"
+intro = '''
+C's `time`, `localtime`, `mktime`, `difftime` and `strftime` (see
+[System and time](system.md)) count seconds in the machine's zone. These
+functions count **milliseconds** since 1970 and take any
+[IANA time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones)
+by name (`"America/Lima"`, `"Europe/Madrid"`), `"UTC"`, or `"local"` for the
+machine's zone. They use the [jiff](https://crates.io/crates/jiff) crate
+and the system's time zone database. Errors throw an `Error` with area
+`"time"`.
+
+Units for `time_add` and `time_diff`: `ms`, `s`, `min`, `h`, `day`, `week`,
+`month`, `year`. Days and longer follow the calendar in the given zone.
+'''
+
+[[function]]
+name = "time_ms"
+summary = "Now, in milliseconds since 1970"
+returns = "Milliseconds since 1970-01-01 UTC. `time_ms() / 1000` is `time()`."
+
+[[function.example]]
+title = "Timing a piece of code"
+code = '''
+int start = time_ms();
+sleep(20);
+int took = time_ms() - start;
+print(took >= 20);
+'''
+output = '''
+true
+'''
+see = ["time", "rfc3339", "duration_text"]
+
+[[function]]
+name = "rfc3339"
+summary = "A time as RFC 3339 text in a zone"
+description = "Writes the time in the format of RFC 3339, the profile of ISO 8601 used by JSON APIs and logs. UTC is written with `Z`. Milliseconds appear only when there are some."
+params = [
+  ["ms", "The time, in milliseconds since 1970."],
+  ["zone", "An IANA zone name, `\"UTC\"` or `\"local\"`."],
+]
+returns = "Text such as `2026-12-20T18:14:41.512-05:00`."
+errors = "Throws an `Error` with area `\"time\"` for an unknown zone."
+
+[[function.example]]
+code = '''
+int t = 1797808481512;
+print(rfc3339(t, "UTC"));
+print(rfc3339(t, "America/Lima"));
+print(rfc3339(0, "UTC"));
+'''
+output = '''
+2026-12-20T23:14:41.512Z
+2026-12-20T18:14:41.512-05:00
+1970-01-01T00:00:00Z
+'''
+see = ["rfc3339_parse", "time_format"]
+
+[[function]]
+name = "rfc3339_parse"
+summary = "Read RFC 3339 text"
+description = "The text must carry its own offset (`Z` or `-05:00`), so the result does not depend on the machine's zone. For other formats, use `time_parse`."
+params = [["s", "Text such as `2026-12-20T18:14:41-05:00`."]]
+returns = "The time, in milliseconds since 1970."
+errors = "Throws an `Error` with area `\"time\"` if `s` is not RFC 3339."
+
+[[function.example]]
+code = '''
+int a = rfc3339_parse("2026-12-20T23:14:41.512Z");
+int b = rfc3339_parse("2026-12-20T18:14:41.512-05:00");
+print(a, a == b);
+try {
+    rfc3339_parse("yesterday");
+} catch (Error e) {
+    print(e.area);
+}
+'''
+output = '''
+1797808481512 true
+time
+'''
+see = ["rfc3339", "time_parse"]
+
+[[function]]
+name = "time_format"
+summary = "A time as text, in a zone, with strftime codes"
+description = '''
+Works as `strftime` does, for any zone. Besides C's codes it knows `%f`
+(fractions of a second; `%3f` for milliseconds), `%z` (`-0500`), `%:z`
+(`-05:00`), `%Z` (an abbreviation such as `CET`) and `%Q` (the zone's
+name, such as `Europe/Madrid`).
+'''
+params = [
+  ["ms", "The time, in milliseconds since 1970."],
+  ["format", "The text, with `%` codes."],
+  ["zone", "An IANA zone name, `\"UTC\"` or `\"local\"`."],
+]
+returns = "The formatted text."
+errors = "Throws an `Error` with area `\"time\"` for an unknown zone or code."
+
+[[function.example]]
+code = '''
+int t = rfc3339_parse("2026-12-20T23:14:41.512Z");
+print(time_format(t, "%Y-%m-%d %H:%M:%S.%3f %Z", "Europe/Madrid"));
+print(time_format(t, "%A %H:%M %:z (%Q)", "Asia/Kolkata"));
+'''
+output = '''
+2026-12-21 00:14:41.512 CET
+Monday 04:44 +05:30 (Asia/Kolkata)
+'''
+see = ["strftime", "rfc3339", "time_parse"]
+
+[[function]]
+name = "time_parse"
+summary = "Read a time with strftime codes"
+description = "The reverse of `time_format`. A text without an offset of its own (no `%z`) is read as a time in `zone`."
+params = [
+  ["s", "The text."],
+  ["format", "Its format, with `%` codes."],
+  ["zone", "The zone for a text without an offset."],
+]
+returns = "The time, in milliseconds since 1970."
+errors = "Throws an `Error` with area `\"time\"` if `s` does not match `format`, or for an unknown zone."
+
+[[function.example]]
+code = '''
+int t = time_parse("2026-12-20 20:30", "%Y-%m-%d %H:%M", "America/Lima");
+print(rfc3339(t, "UTC"));
+'''
+output = '''
+2026-12-21T01:30:00Z
+'''
+see = ["time_format", "rfc3339_parse"]
+
+[[function]]
+name = "time_offset"
+summary = "A zone's offset from UTC at a moment"
+description = "The offset can change during the year where clocks move for summer time, so it needs the moment as well as the zone."
+params = [
+  ["ms", "The moment, in milliseconds since 1970."],
+  ["zone", "An IANA zone name, `\"UTC\"` or `\"local\"`."],
+]
+returns = "Seconds east of UTC: `-18000` in Lima, `3600` in Madrid in winter."
+errors = "Throws an `Error` with area `\"time\"` for an unknown zone."
+
+[[function.example]]
+code = '''
+int t = rfc3339_parse("2026-12-20T23:14:41Z");
+print(time_offset(t, "America/Lima"), time_offset(t, "Europe/Madrid"));
+'''
+output = '''
+-18000 3600
+'''
+see = ["local_zone", "rfc3339"]
+
+[[function]]
+name = "time_add"
+summary = "A time some units later or earlier"
+description = '''
+Adds `n` units to a time. Days and longer follow the calendar in `zone`:
+a day across a change to summer time keeps the time of day (so it can be
+23 or 25 hours), and a month after January 31 is February 28.
+'''
+params = [
+  ["ms", "The time, in milliseconds since 1970."],
+  ["n", "How many units; negative for earlier."],
+  ["unit", "`ms`, `s`, `min`, `h`, `day`, `week`, `month` or `year`."],
+  ["zone", "The zone whose calendar counts days and longer."],
+]
+returns = "The new time, in milliseconds since 1970."
+errors = "Throws an `Error` with area `\"time\"` for an unknown unit or zone."
+
+[[function.example]]
+title = "A day is not always 24 hours"
+code = '''
+int t = rfc3339_parse("2026-03-07T12:00:00-05:00");
+print(rfc3339(time_add(t, 1, "day", "America/New_York"), "America/New_York"));
+print(rfc3339(time_add(t, 24, "h", "America/New_York"), "America/New_York"));
+int end = rfc3339_parse("2026-01-31T10:00:00Z");
+print(rfc3339(time_add(end, 1, "month", "UTC"), "UTC"));
+'''
+output = '''
+2026-03-08T12:00:00-04:00
+2026-03-08T13:00:00-04:00
+2026-02-28T10:00:00Z
+'''
+see = ["time_diff", "mktime"]
+
+[[function]]
+name = "time_diff"
+summary = "Whole units between two times"
+description = "Counts whole units from `from` to `to`, rounding toward zero. Days and longer count in `zone`'s calendar."
+params = [
+  ["from", "The start, in milliseconds since 1970."],
+  ["to", "The end, in milliseconds since 1970."],
+  ["unit", "`ms`, `s`, `min`, `h`, `day`, `week`, `month` or `year`."],
+  ["zone", "The zone whose calendar counts days and longer."],
+]
+returns = "The number of whole units; negative if `to` is earlier."
+errors = "Throws an `Error` with area `\"time\"` for an unknown unit or zone."
+
+[[function.example]]
+title = "Days until Christmas"
+code = '''
+int today = rfc3339_parse("2026-01-01T00:00:00Z");
+int christmas = rfc3339_parse("2026-12-25T00:00:00Z");
+print(time_diff(today, christmas, "day", "UTC"));
+print(time_diff(today, christmas, "month", "UTC"));
+'''
+output = '''
+358
+11
+'''
+see = ["time_add", "difftime", "duration_text"]
+
+[[function]]
+name = "duration_text"
+summary = "A length of time as short text"
+description = "For logs and pages. It counts hours, not days, since days vary in length."
+params = [["ms", "A length of time in milliseconds; negative for the past."]]
+returns = "Text such as `1h 2m 3s 500ms`, or `1s 500ms ago` for a negative length."
+
+[[function.example]]
+code = '''
+print(duration_text(3723500));
+print(duration_text(0));
+print(duration_text(-1500));
+'''
+output = '''
+1h 2m 3s 500ms
+0s
+1s 500ms ago
+'''
+see = ["time_diff", "time_ms"]
+
+[[function]]
+name = "local_zone"
+summary = "The machine's time zone"
+returns = "The IANA name of the machine's zone, such as `America/Lima`, or `UTC`."
+
+[[function.example]]
+code = '''
+string zone = local_zone();
+print(len(zone) > 0);
+'''
+output = '''
+true
+'''
+see = ["time_offset", "rfc3339"]

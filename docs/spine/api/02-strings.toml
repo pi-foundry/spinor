@@ -1,0 +1,428 @@
+title = "Strings and characters"
+intro = '''
+From C's `<string.h>` and `<ctype.h>`, plus seven picks from PHP. Strings
+are values, so nothing changes a string in place: `strcat` and the others
+return a new one. Positions count characters, not bytes, and start at 0.
+The character tests and case changes know letters beyond ASCII, so `ñ` is
+a letter; `isdigit` is `0` to `9` only.
+'''
+
+[[function]]
+name = "strlen"
+summary = "The number of characters in a string"
+description = "Counts characters, not bytes, so `\"señor\"` has 5. The built-in `len` does the same for a string."
+params = [["s", "The string."]]
+returns = "The number of characters."
+
+[[function.example]]
+code = '''
+print(strlen("señor"), strlen(""));
+'''
+output = '''
+5 0
+'''
+see = ["len", "substr"]
+
+[[function]]
+name = "strcmp"
+summary = "Compare two strings"
+description = "Compares `a` and `b` character by character, as C's `strcmp` does, so it can order strings."
+params = [
+  ["a", "The first string."],
+  ["b", "The second string."],
+]
+returns = "Below 0 if `a` comes first, 0 if they are equal, above 0 if `b` comes first. As in C, the number is the difference between the first two characters that differ, so test its sign, not its size."
+
+[[function.example]]
+code = '''
+print(strcmp("apple", "cherry"), strcmp("b", "a"), strcmp("x", "x"));
+if (strcmp("ana", "luis") < 0) {
+    print("ana comes first");
+}
+'''
+output = '''
+-2 1 0
+ana comes first
+'''
+see = ["strncmp", "sort"]
+
+[[function]]
+name = "strncmp"
+summary = "Compare the start of two strings"
+description = "Like `strcmp`, comparing only the first `n` characters."
+params = [
+  ["a", "The first string."],
+  ["b", "The second string."],
+  ["n", "How many characters to compare."],
+]
+returns = "Below, at or above 0, as for `strcmp`."
+
+[[function.example]]
+code = '''
+print(strncmp("spinor", "spine", 4), strncmp("spinor", "spine", 5));
+'''
+output = '''
+0 10
+'''
+see = ["strcmp"]
+
+[[function]]
+name = "strchr"
+summary = "Find the first position of a character"
+description = "Looks for the character `c` in `s`, from the start."
+params = [
+  ["s", "The string to search."],
+  ["c", "The character to find."],
+]
+returns = "The position of the first `c` as an `int?`, or `nil` if there is none."
+
+[[function.example]]
+code = '''
+print(strchr("banana", 'n'), strchr("abc", 'z'));
+int? at = strchr("key=value", '=');
+if (at != nil) {
+    print(substr("key=value", 0, at));
+}
+'''
+output = '''
+2 nil
+key
+'''
+see = ["strrchr", "strstr"]
+
+[[function]]
+name = "strrchr"
+summary = "Find the last position of a character"
+description = "Looks for the character `c` in `s`, from the end."
+params = [
+  ["s", "The string to search."],
+  ["c", "The character to find."],
+]
+returns = "The position of the last `c` as an `int?`, or `nil` if there is none."
+
+[[function.example]]
+code = '''
+string path = "docs/spine/api.md";
+int? slash = strrchr(path, '/');
+if (slash != nil) {
+    print(slash, substr(path, slash + 1, 100));
+}
+'''
+output = '''
+10 api.md
+'''
+see = ["strchr", "basename"]
+
+[[function]]
+name = "strstr"
+summary = "Find a string inside another"
+description = "Looks for `part` inside `s`."
+params = [
+  ["s", "The string to search."],
+  ["part", "The string to find."],
+]
+returns = "The position where `part` starts as an `int?`, or `nil` if it is not there."
+
+[[function.example]]
+code = '''
+print(strstr("hello world", "world"), strstr("hello", "bye"));
+'''
+output = '''
+6 nil
+'''
+see = ["has", "strchr", "str_replace"]
+
+[[function]]
+name = "strcat"
+summary = "Join two strings"
+description = "Returns `a` followed by `b`. `a + b` does the same."
+params = [
+  ["a", "The first string."],
+  ["b", "The string to add after it."],
+]
+returns = "The joined string. `a` does not change."
+
+[[function.example]]
+code = '''
+print(strcat("spin", "or"));
+'''
+output = '''
+spinor
+'''
+see = ["implode", "sprintf"]
+
+[[function]]
+name = "toupper"
+summary = "Upper case for a char or a string"
+description = "Takes a `char` or a `string` and returns the same type in upper case. Letters beyond ASCII work too."
+params = [["x", "A `char` or a `string`."]]
+returns = "`x` in upper case, of the same type."
+
+[[function.example]]
+code = '''
+print(toupper("señor"), toupper('q'));
+'''
+output = '''
+SEÑOR Q
+'''
+see = ["tolower", "isupper"]
+
+[[function]]
+name = "tolower"
+summary = "Lower case for a char or a string"
+description = "Takes a `char` or a `string` and returns the same type in lower case."
+params = [["x", "A `char` or a `string`."]]
+returns = "`x` in lower case, of the same type."
+
+[[function.example]]
+code = '''
+print(tolower("ÁRBOL"), tolower('Q'));
+'''
+output = '''
+árbol q
+'''
+see = ["toupper", "islower"]
+
+[[function]]
+name = "isdigit"
+summary = "Whether a char is a digit"
+description = "Only `0` to `9` count, as in C."
+params = [["c", "The character to test."]]
+returns = "`true` or `false`."
+
+[[function.example]]
+code = '''
+print(isdigit('7'), isdigit('x'));
+'''
+output = '''
+true false
+'''
+see = ["isalpha", "isalnum", "atoi"]
+
+[[function]]
+name = "isalpha"
+summary = "Whether a char is a letter"
+description = "Letters of any alphabet count, so `ñ` and `é` are letters."
+params = [["c", "The character to test."]]
+returns = "`true` or `false`."
+
+[[function.example]]
+code = '''
+print(isalpha('a'), isalpha('ñ'), isalpha('3'));
+'''
+output = '''
+true true false
+'''
+see = ["isdigit", "isalnum"]
+
+[[function]]
+name = "isalnum"
+summary = "Whether a char is a letter or a digit"
+params = [["c", "The character to test."]]
+returns = "`true` or `false`."
+
+[[function.example]]
+code = '''
+print(isalnum('a'), isalnum('5'), isalnum('_'));
+'''
+output = '''
+true true false
+'''
+see = ["isalpha", "isdigit"]
+
+[[function]]
+name = "isspace"
+summary = "Whether a char is white space"
+description = "Spaces, tabs, newlines and the other white-space characters count."
+params = [["c", "The character to test."]]
+returns = "`true` or `false`."
+
+[[function.example]]
+code = '''
+print(isspace(' '), isspace('\t'), isspace('x'));
+'''
+output = '''
+true true false
+'''
+see = ["trim"]
+
+[[function]]
+name = "isupper"
+summary = "Whether a char is an upper-case letter"
+params = [["c", "The character to test."]]
+returns = "`true` or `false`."
+
+[[function.example]]
+code = '''
+print(isupper('A'), isupper('a'));
+'''
+output = '''
+true false
+'''
+see = ["islower", "toupper"]
+
+[[function]]
+name = "islower"
+summary = "Whether a char is a lower-case letter"
+params = [["c", "The character to test."]]
+returns = "`true` or `false`."
+
+[[function.example]]
+code = '''
+print(islower('a'), islower('A'));
+'''
+output = '''
+true false
+'''
+see = ["isupper", "tolower"]
+
+[[function]]
+name = "substr"
+summary = "Part of a string"
+description = '''
+Works as PHP's `substr`. A negative `start` counts from the end. A
+negative `length` leaves that many characters off the end. Positions past
+the end are cut to fit, so asking for too much is not an error.
+'''
+params = [
+  ["s", "The string."],
+  ["start", "Where the part starts: 0 is the first character, -1 the last."],
+  ["length", "How many characters to take; negative to leave some off the end."],
+]
+returns = "The part of `s`, possibly empty."
+
+[[function.example]]
+code = '''
+print(substr("Hello, world", 7, 5));
+print(substr("Hello", -3, 2));
+print(substr("Hello", 1, -1));
+'''
+output = '''
+world
+ll
+ell
+'''
+see = ["strlen", "strstr", "slice"]
+
+[[function]]
+name = "str_replace"
+summary = "Replace every occurrence of a string"
+description = "Returns `s` with every `search` replaced by `with`. Note the order of the parameters, which follows PHP."
+params = [
+  ["search", "The text to look for."],
+  ["with", "The text to put in its place."],
+  ["s", "The string to work on."],
+]
+returns = "The new string."
+
+[[function.example]]
+code = '''
+print(str_replace("l", "L", "hello"));
+'''
+output = '''
+heLLo
+'''
+see = ["strstr", "explode"]
+
+[[function]]
+name = "str_repeat"
+summary = "Repeat a string"
+params = [
+  ["s", "The string."],
+  ["n", "How many times, 0 or more."],
+]
+returns = "`s` repeated `n` times."
+
+[[function.example]]
+code = '''
+print(str_repeat("ab", 3));
+print(str_repeat("-", 10));
+'''
+output = '''
+ababab
+----------
+'''
+see = ["str_pad"]
+
+[[function]]
+name = "str_pad"
+summary = "Pad a string to a width"
+description = '''
+Adds copies of `pad` until `s` is `width` characters long. A positive
+width pads on the right; a negative width pads on the left. A string that
+is already long enough comes back unchanged.
+'''
+params = [
+  ["s", "The string."],
+  ["width", "The width to reach; negative to pad on the left."],
+  ["pad", "The text to pad with."],
+]
+returns = "The padded string."
+
+[[function.example]]
+code = '''
+print(str_pad("7", -3, "0"), str_pad("ab", 5, "."));
+'''
+output = '''
+007 ab...
+'''
+see = ["sprintf", "str_repeat"]
+
+[[function]]
+name = "trim"
+summary = "Remove white space at both ends"
+params = [["s", "The string."]]
+returns = "`s` without spaces, tabs and newlines at its start and end."
+
+[[function.example]]
+code = '''
+print("[" + trim("  hi there \n") + "]");
+'''
+output = '''
+[hi there]
+'''
+see = ["isspace", "explode"]
+
+[[function]]
+name = "explode"
+summary = "Split a string into a list"
+description = "Splits `s` at each `sep`, as PHP's `explode` does. Two separators in a row give an empty string between them."
+params = [
+  ["sep", "The separator."],
+  ["s", "The string to split."],
+]
+returns = "The parts, as a `list string`."
+
+[[function.example]]
+code = '''
+print(explode(",", "a,b,,c"));
+for (string word in explode(" ", "one two three")) {
+    print(toupper(word));
+}
+'''
+output = '''
+["a", "b", "", "c"]
+ONE
+TWO
+THREE
+'''
+see = ["implode", "trim"]
+
+[[function]]
+name = "implode"
+summary = "Join a list of strings"
+description = "The reverse of `explode`: joins `parts` with `sep` between them."
+params = [
+  ["sep", "The text to put between the parts."],
+  ["parts", "The strings to join."],
+]
+returns = "The joined string."
+
+[[function.example]]
+code = '''
+print(implode(", ", ["red", "green", "blue"]));
+'''
+output = '''
+red, green, blue
+'''
+see = ["explode", "strcat"]

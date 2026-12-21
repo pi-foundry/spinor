@@ -563,6 +563,11 @@ async fn serve(
     mut stop: watch::Receiver<bool>,
     program_closed: Chan<Value>,
     stop_tx: watch::Sender<bool>,
+    // Held while the server runs. A server with no routes (static files
+    // only) has no handler holding the request queue, and without this the
+    // queue would close at once and the request channel with it, which
+    // stops the server.
+    _requests: mpsc::Sender<Value>,
 ) {
     let mut connections = tokio::task::JoinSet::new();
     loop {
@@ -670,7 +675,7 @@ fn start(ctx: &Ctx, h: &Handle) -> Result {
     let (stop_tx, stop_rx) = watch::channel(false);
     let app = Arc::new(App {
         request_info: struct_info(ctx, "HttpRequest"),
-        requests: tx,
+        requests: tx.clone(),
         max_body: config.max_body,
         timeout: config.timeout,
         stop: stop_rx.clone(),
@@ -684,6 +689,7 @@ fn start(ctx: &Ctx, h: &Handle) -> Result {
         stop_rx,
         requests.clone(),
         stop_tx.clone(),
+        tx,
     ));
     *running = Some(Running {
         address: bound,

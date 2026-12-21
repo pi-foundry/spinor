@@ -200,6 +200,9 @@ pub struct Signature {
 #[derive(Clone)]
 pub struct Native {
     pub sig: Signature,
+    /// The signature as the library wrote it, with parameter names, for
+    /// documentation.
+    pub text: String,
     pub func: NativeFn,
     pub check: Option<NativeCheck>,
 }
@@ -247,12 +250,19 @@ impl Library {
         func: NativeFn,
         check: Option<NativeCheck>,
     ) -> &mut Library {
+        let text = sig.split_whitespace().collect::<Vec<_>>().join(" ");
         let sig = crate::parser::parse_signature(sig)
             .unwrap_or_else(|e| panic!("bad stdlib signature `{sig}`: {e}"));
         let name = sig.name.clone();
-        let old = self
-            .natives
-            .insert(name.clone(), Native { sig, func, check });
+        let old = self.natives.insert(
+            name.clone(),
+            Native {
+                sig,
+                text,
+                func,
+                check,
+            },
+        );
         assert!(old.is_none(), "stdlib function `{name}` is defined twice");
         self
     }
@@ -301,6 +311,58 @@ impl Library {
     pub fn handle(&mut self, name: &str) -> &mut Library {
         self.handles.insert(name.to_string());
         self
+    }
+
+    /// The signature of every function the library adds, written as Spine
+    /// declares it without `func` (`"pow(x float, y float) float"`), keyed
+    /// and sorted by name. Documentation tools use it, so the reference
+    /// shows the types the checker uses.
+    pub fn signatures(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self
+            .natives
+            .iter()
+            .map(|(name, n)| (name.clone(), n.text.clone()))
+            .chain(self.prelude.functions.iter().map(|f| {
+                let params: Vec<String> = f
+                    .params
+                    .iter()
+                    .map(|p| format!("{} {}", p.name, p.ty))
+                    .collect();
+                let ret = f.ret.as_ref().map(|t| format!(" {t}")).unwrap_or_default();
+                (
+                    f.name.clone(),
+                    format!("{}({}){ret}", f.name, params.join(", ")),
+                )
+            }))
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Every struct the library's prelude declares, written as Spine
+    /// declares it (`"struct Url { string scheme; int port; }"`), keyed and
+    /// sorted by name, for documentation.
+    pub fn struct_decls(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self
+            .prelude
+            .structs
+            .iter()
+            .map(|s| {
+                let fields: Vec<String> =
+                    s.fields.iter().map(|(n, t)| format!("{t} {n};")).collect();
+                (
+                    s.name.clone(),
+                    format!("struct {} {{ {} }}", s.name, fields.join(" ")),
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// The handle types the library declares, such as `File`, sorted.
+    pub fn handle_names(&self) -> Vec<String> {
+        self.handles.iter().cloned().collect()
     }
 
     /// The names of every function the library adds, sorted.

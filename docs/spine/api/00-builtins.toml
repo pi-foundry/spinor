@@ -1,0 +1,260 @@
+title = "Built-ins"
+intro = '''
+These are part of the language rather than the library: the checker knows
+each of them, and some take any type. `Error` is the struct that every
+failing function throws.
+'''
+
+[[type]]
+name = "Error"
+decl = "struct Error { string area; string msg; }"
+description = '''
+What a failing library function throws, and what `throw` makes with
+`throw Error{area: "parse", msg: "bad number"};`. `area` names the part of
+the library (`"math"`, `"file"`, `"http"` ...), and `msg` says what went
+wrong.
+'''
+
+[[function]]
+name = "print"
+signature = "print(values ...any)"
+summary = "Print values on one line"
+description = '''
+Writes its arguments to standard output, separated by single spaces, and
+ends the line. Any value can be printed: numbers, strings, lists, dicts,
+sets, tuples, structs and `nil`. A `float` always shows a decimal point.
+'''
+params = [["values", "Zero or more values of any type."]]
+returns = "Nothing."
+
+[[function.example]]
+title = "Printing different values"
+code = '''
+print("total:", 3, 2.5, true);
+print([1, 2, 3], {"a": 1}, (7, "x"));
+print();
+print(nil);
+'''
+output = '''
+total: 3 2.5 true
+[1, 2, 3] {"a": 1} (7, "x")
+
+nil
+'''
+see = ["printf", "puts"]
+
+[[function]]
+name = "sleep"
+signature = "sleep(ms int)"
+summary = "Pause the current spin"
+description = '''
+Pauses the spin that calls it for `ms` milliseconds. Other spins keep
+running on the same worker thread meanwhile, as with Go's `time.Sleep`.
+'''
+params = [["ms", "How long to wait, in milliseconds (0 or more)."]]
+returns = "Nothing."
+errors = "A negative `ms` stops the program with a runtime error."
+
+[[function.example]]
+code = '''
+int start = time_ms();
+sleep(50);
+print(time_ms() - start >= 50);
+'''
+output = '''
+true
+'''
+see = ["time_ms"]
+
+[[function]]
+name = "chan"
+signature = "chan(capacity int) chan T"
+summary = "Make a channel"
+description = '''
+Makes a new channel. With a capacity of 0, a send waits until another spin
+receives the value. With a capacity above 0, up to that many values wait in
+the channel before a send has to wait. The type comes from the variable:
+declare the channel first, as in `chan int c = chan(0);`.
+
+Send with `c <- v;`, receive with `<-c`, and read until the channel closes
+with `for (int v in c) { ... }`.
+'''
+params = [["capacity", "How many values may wait in the channel. 0 makes an unbuffered channel."]]
+returns = "A new, open channel."
+
+[[function.example]]
+title = "A buffered channel"
+code = '''
+chan string c = chan(2);
+c <- "one";
+c <- "two";
+close(c);
+for (string s in c) {
+    print(s);
+}
+'''
+output = '''
+one
+two
+'''
+see = ["close", "recv", "len"]
+
+[[function]]
+name = "close"
+signature = "close(c chan T)"
+summary = "Close a channel"
+description = '''
+Closes a channel: no more values can be sent. Values already in it can
+still be received; after that, `<-c` gives the zero value, `recv`
+gives `false`, and a `for (... in c)` loop ends.
+'''
+params = [["c", "The channel to close."]]
+returns = "Nothing."
+errors = "Sending on a closed channel, or closing it twice, stops the program with a runtime error."
+
+[[function.example]]
+code = '''
+chan int c = chan(1);
+c <- 7;
+close(c);
+int v = 0;
+print(recv(c, v), v);
+print(recv(c, v), v);
+'''
+output = '''
+true 7
+false 7
+'''
+see = ["chan", "recv"]
+
+[[function]]
+name = "len"
+signature = "len(x T) int"
+summary = "The length of a string, collection or channel"
+description = '''
+The number of characters in a string (not bytes), the number of elements in
+a list, set or dict, or the number of values waiting in a channel.
+'''
+params = [["x", "A string, list, set, dict or channel."]]
+returns = "The length, 0 or more."
+
+[[function.example]]
+code = '''
+print(len("señor"), len([1, 2, 3]), len({"a": 1}));
+'''
+output = '''
+5 3 1
+'''
+see = ["strlen"]
+
+[[function]]
+name = "recv"
+signature = "recv(c chan T, v T) bool"
+summary = "Receive, and tell whether the channel is still open"
+description = '''
+Waits for a value on `c` and stores it in the variable `v`. This is Go's
+`v, ok := <-c`: it returns `false` once the channel is closed and empty,
+and then leaves `v` as it was.
+'''
+params = [
+  ["c", "The channel to receive from."],
+  ["v", "A variable, field or element that receives the value."],
+]
+returns = "`true` when a value arrived, `false` when the channel is closed and empty."
+
+[[function.example]]
+code = '''
+chan int c = chan(3);
+c <- 1;
+c <- 2;
+close(c);
+int v = 0;
+while (recv(c, v)) {
+    print("got", v);
+}
+'''
+output = '''
+got 1
+got 2
+'''
+see = ["chan", "close"]
+
+[[function]]
+name = "append"
+signature = "append(xs list T, x T) list T"
+summary = "A list or set with one more element"
+description = '''
+Returns a copy of the list `xs` with `x` added at the end, or a copy of a
+set with `x` in it. The variable does not change unless you assign the
+result back, as in Go: `xs = append(xs, x);`.
+'''
+params = [
+  ["xs", "A list or a set."],
+  ["x", "The element to add."],
+]
+returns = "The new list or set."
+
+[[function.example]]
+code = '''
+list int xs = [1, 2];
+xs = append(xs, 3);
+set string s = {"a"};
+s = append(s, "b");
+print(xs, s);
+'''
+output = '''
+[1, 2, 3] {"a", "b"}
+'''
+see = ["insert", "pop"]
+
+[[function]]
+name = "has"
+signature = "has(xs T, x E) bool"
+summary = "Whether a collection holds a value"
+description = '''
+Whether a list or set holds `x`, whether a dict has the key `x`, or
+whether a string contains the string `x`.
+'''
+params = [
+  ["xs", "A list, set, dict or string."],
+  ["x", "The element, key or part to look for."],
+]
+returns = "`true` or `false`."
+
+[[function.example]]
+code = '''
+print(has([1, 2, 3], 2), has({"a": 1}, "b"), has("spinor", "pin"));
+'''
+output = '''
+true false true
+'''
+see = ["index_of", "strstr", "get"]
+
+[[function]]
+name = "delete"
+signature = "delete(xs T, key K)"
+summary = "Remove a dict key, a set element or a list element"
+description = '''
+Changes its first argument in place: removes the key `key` from a dict,
+the element `key` from a set, or the element at index `key` from a list.
+Removing a key that is not there does nothing.
+'''
+params = [
+  ["xs", "A variable, field or element holding a dict, set or list."],
+  ["key", "The dict key, the set element, or the list index."],
+]
+returns = "Nothing."
+errors = "A list index out of range stops the program with a runtime error."
+
+[[function.example]]
+code = '''
+dict string int ages = {"ana": 30, "luis": 41};
+delete(ages, "ana");
+list string xs = ["a", "b", "c"];
+delete(xs, 0);
+print(ages, xs);
+'''
+output = '''
+{"luis": 41} ["b", "c"]
+'''
+see = ["pop", "has"]

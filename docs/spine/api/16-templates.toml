@@ -1,0 +1,77 @@
+title = "Templates"
+intro = '''
+Templates use [MiniJinja](https://docs.rs/minijinja), which follows
+[Jinja2](https://jinja.palletsprojects.com/templates/): `{{ value }}`,
+`{% if %}`, `{% for x in xs %}`, `{% include %}`, `{% extends %}` with
+`{% block %}`, `{% macro %}`, and filters such as `|upper`, `|length`,
+`|default(x)`, `|join(", ")`, `|urlencode`, `|tojson` and `|safe`.
+
+HTML escaping is on for files ending in `.html`, `.htm`, `.xml` or `.svg`,
+and for `render_string`. Templates cannot call Spine functions or read
+files of their own: they see only the data they are given. Errors throw an
+`Error` with area `"template"` that names the template and the line.
+'''
+
+[[function]]
+name = "template_dir"
+summary = "Choose the folder templates load from"
+description = "`render`, `{% include %}` and `{% extends %}` load from this one folder. A name with a `..` part, or one that a symbolic link leads outside the folder, is refused."
+params = [["path", "The folder."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"template\"` if the folder does not exist."
+see = ["render"]
+
+[[function]]
+name = "render"
+summary = "Render a template file"
+params = [
+  ["name", "The template's file name inside the template folder, such as `\"page.html\"`."],
+  ["data", "Any value with a JSON form; a struct or dict gives the template its names."],
+]
+returns = "The rendered text."
+errors = "Throws an `Error` with area `\"template\"` for a missing template, a refused name, a syntax error or an undefined value."
+
+[[function.example]]
+title = "A page that extends a layout"
+code = '''
+mkdir("templates");
+file_put_contents("templates/base.html", "<title>{% block title %}{% endblock %}</title>");
+file_put_contents("templates/page.html",
+    "{% extends \"base.html\" %}{% block title %}{{ title }}{% endblock %}");
+template_dir("templates");
+print(render("page.html", {"title": "Tom & Jerry"}));
+try {
+    render("../secret.txt", {"a": 1});
+} catch (Error e) {
+    print(e.area);
+}
+remove("templates/base.html");
+remove("templates/page.html");
+rmdir("templates");
+'''
+output = '''
+<title>Tom &amp; Jerry</title>
+template
+'''
+see = ["template_dir", "render_string", "resp_html"]
+
+[[function]]
+name = "render_string"
+summary = "Render a template given as text"
+description = "Escapes HTML, as for a `.html` file."
+params = [
+  ["source", "The template text."],
+  ["data", "Any value with a JSON form."],
+]
+returns = "The rendered text."
+errors = "As for `render`."
+
+[[function.example]]
+code = '''
+string t = "Hi {{ name|upper }}! {% for x in items %}[{{ x }}]{% endfor %} {{ note }}";
+print(render_string(t, {"name": "ana", "items": "ab", "note": "<b>"}));
+'''
+output = '''
+Hi ANA! [a][b] &lt;b&gt;
+'''
+see = ["render"]

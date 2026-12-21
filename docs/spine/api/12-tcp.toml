@@ -1,0 +1,151 @@
+title = "TCP"
+intro = '''
+Plain TCP connections, on [tokio](https://tokio.rs). A spin that waits for
+the network parks without holding its worker thread, so one program can
+serve many connections with one spin each. Errors throw an `Error` with
+area `"net"`. For HTTP and WebSockets, see [HTTP](http.md) and
+[WebSockets](websockets.md).
+'''
+
+[[type]]
+name = "Socket"
+description = "An open TCP connection. Copies refer to the same connection; only `tcp_connect` and `tcp_listen` make one."
+
+[[function]]
+name = "tcp_connect"
+summary = "Connect to a TCP server"
+params = [
+  ["host", "A name such as `\"example.com\"` or an address such as `\"127.0.0.1\"`."],
+  ["port", "The port number."],
+]
+returns = "A connected `Socket`."
+errors = "Throws an `Error` with area `\"net\"` if the connection fails."
+
+[[function.example]]
+title = "A line-based echo server and its client"
+code = '''
+func handle(c Socket) {
+    string? line = sock_readline(c);
+    if (line != nil) {
+        sock_write(c, "echo: " + line);
+    }
+    sock_close(c);
+    return;
+}
+
+func accept_all(listener chan Socket) {
+    for (Socket c in listener) {
+        spin handle(c);
+    }
+    return;
+}
+
+func main() {
+    chan Socket listener = tcp_listen("127.0.0.1:41231");
+    spin accept_all(listener);
+
+    Socket c = tcp_connect("127.0.0.1", 41231);
+    sock_write(c, "ping\n");
+    printf("%s", sock_read(c, 100));
+    sock_close(c);
+    close(listener);
+    return;
+}
+'''
+output = '''
+echo: ping
+'''
+
+[[function.example]]
+title = "A refused connection"
+code = '''
+try {
+    tcp_connect("127.0.0.1", 1);
+} catch (Error e) {
+    print(e.area);
+}
+'''
+output = '''
+net
+'''
+see = ["tcp_listen", "sock_read", "sock_write"]
+
+[[function]]
+name = "tcp_listen"
+summary = "Accept TCP connections"
+description = "Listens on `address` and sends each new connection on the returned channel. Read it with a `for` loop, usually starting a spin per connection. Closing the channel stops the listener."
+params = [["address", "`\"127.0.0.1:7000\"` for this machine only, or `\":7000\"` for every interface."]]
+returns = "A `chan Socket` of new connections."
+errors = "Throws an `Error` with area `\"net\"` if the address is taken or invalid."
+see = ["tcp_connect", "http_server"]
+
+[[function]]
+name = "sock_read"
+summary = "Read what has arrived"
+description = "Waits until some bytes arrive, then returns them; it does not wait for `max` bytes. A read never splits a UTF-8 character."
+params = [
+  ["s", "The socket."],
+  ["max", "The most bytes to return."],
+]
+returns = "1 to `max` bytes as text, or `\"\"` once the other side has closed the connection."
+errors = "Throws an `Error` with area `\"net\"` if the connection fails or a timeout set by `sock_timeout` passes."
+see = ["sock_readline", "sock_timeout"]
+
+[[function]]
+name = "sock_readline"
+summary = "Read one line"
+description = "Like `fgets` for a socket: waits for a whole line."
+params = [["s", "The socket."]]
+returns = "The line with its newline (the last line may have none), or `nil` at the end of the stream."
+errors = "Throws an `Error` with area `\"net\"` if the connection fails or times out."
+see = ["sock_read", "fgets"]
+
+[[function]]
+name = "sock_write"
+summary = "Send text"
+description = "Sends all of `data` before it returns."
+params = [
+  ["s", "The socket."],
+  ["data", "The text to send."],
+]
+returns = "The number of bytes sent."
+errors = "Throws an `Error` with area `\"net\"` if the connection fails or times out."
+see = ["sock_read"]
+
+[[function]]
+name = "sock_timeout"
+summary = "Set a deadline for reads and writes"
+description = "Every later read and write on `s` must finish within `ms`, or it throws \"timed out\". A timeout keeps a server from waiting forever on a client that never sends."
+params = [
+  ["s", "The socket."],
+  ["ms", "The limit for each call in milliseconds; 0 for none."],
+]
+returns = "Nothing."
+
+[[function.example]]
+code = '''
+func main() {
+    chan Socket listener = tcp_listen("127.0.0.1:41232");
+    Socket c = tcp_connect("127.0.0.1", 41232);
+    sock_timeout(c, 100);
+    try {
+        sock_read(c, 10);
+    } catch (Error e) {
+        print(e.area, e.msg);
+    }
+    close(listener);
+    return;
+}
+'''
+output = '''
+net sock_read: timed out after 100 ms
+'''
+see = ["sock_read"]
+
+[[function]]
+name = "sock_close"
+summary = "Close a connection"
+description = "A read waiting in another spin then sees the end of the stream."
+params = [["s", "The socket."]]
+returns = "Nothing."
+see = ["tcp_connect"]

@@ -1,0 +1,137 @@
+title = "Sync"
+intro = '''
+Go's `sync.WaitGroup` and `sync.Mutex`, written in Spine itself on
+channels. Copies of a `WaitGroup` or `Mutex` share the channel inside, so
+passing one to spins works as it does in Go. Most programs need neither:
+a channel that collects results is often simpler.
+'''
+
+[[type]]
+name = "WaitGroup"
+description = "Counts spins that are still running. Its field is internal: use the functions below."
+
+[[type]]
+name = "Mutex"
+description = "A lock that one spin at a time can hold. Its field is internal: use `lock` and `unlock`."
+
+[[function]]
+name = "wg_new"
+summary = "Make a wait group"
+returns = "A new `WaitGroup` with a count of 0."
+
+[[function.example]]
+title = "Waiting for three spins"
+code = '''
+func work(id int, wg WaitGroup, out chan int) {
+    out <- id * 10;
+    wg_done(wg);
+    return;
+}
+
+func main() {
+    WaitGroup wg = wg_new();
+    chan int out = chan(3);
+    for (int i = 1; i <= 3; i = i + 1) {
+        wg_add(wg, 1);
+        spin work(i, wg, out);
+    }
+    wg_wait(wg);
+    close(out);
+    int total = 0;
+    for (int v in out) {
+        total = total + v;
+    }
+    print(total);
+    return;
+}
+'''
+output = '''
+60
+'''
+see = ["wg_add", "wg_done", "wg_wait"]
+
+[[function]]
+name = "wg_add"
+summary = "Expect more spins"
+description = "Adds `n` to the count. Call it before `spin`, not inside the new spin, so `wg_wait` cannot miss it."
+params = [
+  ["wg", "The wait group."],
+  ["n", "How many more spins to wait for; negative counts some as done."],
+]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"sync\"` if the count would go below 0."
+see = ["wg_new", "wg_done"]
+
+[[function]]
+name = "wg_done"
+summary = "Tell a wait group one spin finished"
+description = "The same as `wg_add(wg, -1)`."
+params = [["wg", "The wait group."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"sync\"` if called more times than `wg_add` expected."
+see = ["wg_add", "wg_wait"]
+
+[[function]]
+name = "wg_wait"
+summary = "Wait until the count reaches 0"
+description = "Pauses the calling spin until every expected spin has called `wg_done`. It returns at once if the count is already 0."
+params = [["wg", "The wait group."]]
+returns = "Nothing."
+see = ["wg_new", "wg_done"]
+
+[[function]]
+name = "mutex_new"
+summary = "Make a lock"
+returns = "A new, unlocked `Mutex`."
+
+[[function.example]]
+title = "Guarding a shared resource"
+code = '''
+func report(id int, m Mutex, wg WaitGroup) {
+    lock(m);
+    printf("spin %d has the lock\n", id);
+    unlock(m);
+    wg_done(wg);
+    return;
+}
+
+func main() {
+    Mutex m = mutex_new();
+    WaitGroup wg = wg_new();
+    wg_add(wg, 2);
+    spin report(1, m, wg);
+    spin report(2, m, wg);
+    wg_wait(wg);
+    return;
+}
+'''
+see = ["lock", "unlock"]
+
+[[function]]
+name = "lock"
+summary = "Take a lock, waiting if needed"
+description = "Waits until no other spin holds `m`, then holds it. Spins wait without holding their worker thread."
+params = [["m", "The mutex."]]
+returns = "Nothing."
+see = ["unlock", "mutex_new"]
+
+[[function]]
+name = "unlock"
+summary = "Give a lock back"
+params = [["m", "The mutex."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"sync\"` if `m` is not locked."
+
+[[function.example]]
+code = '''
+Mutex m = mutex_new();
+try {
+    unlock(m);
+} catch (Error e) {
+    print(e.msg);
+}
+'''
+output = '''
+unlock of a mutex that is not locked
+'''
+see = ["lock"]

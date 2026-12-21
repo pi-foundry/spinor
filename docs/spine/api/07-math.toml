@@ -1,0 +1,278 @@
+title = "Math"
+intro = '''
+From C's `<math.h>`. The functions work on floats, and an `int` argument
+turns into a `float` on its own. As in C, a value outside a function's
+domain gives NaN (`sqrt(-1)`) rather than an error. The constants `M_PI`
+(π) and `M_E` (e) are always in scope. Statistics are on their own page,
+[Statistics](stats.md).
+'''
+
+[[function]]
+name = "sqrt"
+summary = "Square root"
+params = [["x", "The number."]]
+returns = "The square root of `x`; NaN for a negative `x`."
+
+[[function.example]]
+code = '''
+print(sqrt(16), sqrt(2));
+'''
+output = '''
+4.0 1.4142135623730951
+'''
+see = ["pow", "hypot"]
+
+[[function]]
+name = "pow"
+summary = "A number raised to a power"
+params = [["x", "The base."], ["y", "The power."]]
+returns = "`x` to the power `y`."
+
+[[function.example]]
+code = '''
+print(pow(2, 10), pow(9, 0.5));
+'''
+output = '''
+1024.0 3.0
+'''
+see = ["sqrt", "exp"]
+
+[[function]]
+name = "exp"
+summary = "e raised to a power"
+params = [["x", "The power."]]
+returns = "e (`M_E`) to the power `x`."
+
+[[function.example]]
+code = '''
+print(exp(0), exp(1));
+'''
+output = '''
+1.0 2.718281828459045
+'''
+see = ["log", "pow"]
+
+[[function]]
+name = "log"
+summary = "Natural logarithm"
+params = [["x", "A number above 0."]]
+returns = "The logarithm of `x` to base e; `-inf` for 0 and NaN below it."
+
+[[function.example]]
+code = '''
+print(log(M_E), log(1));
+'''
+output = '''
+1.0 0.0
+'''
+see = ["log10", "exp"]
+
+[[function]]
+name = "log10"
+summary = "Base-10 logarithm"
+params = [["x", "A number above 0."]]
+returns = "The logarithm of `x` to base 10."
+
+[[function.example]]
+code = '''
+print(log10(1000), log10(2));
+'''
+output = '''
+3.0 0.3010299956639812
+'''
+see = ["log"]
+
+[[function]]
+name = "sin"
+summary = "Sine"
+params = [["x", "An angle in radians."]]
+returns = "The sine of `x`, from -1 to 1."
+
+[[function.example]]
+code = '''
+print(sin(0), sin(M_PI / 2));
+'''
+output = '''
+0.0 1.0
+'''
+see = ["cos", "asin"]
+
+[[function]]
+name = "cos"
+summary = "Cosine"
+params = [["x", "An angle in radians."]]
+returns = "The cosine of `x`, from -1 to 1."
+
+[[function.example]]
+code = '''
+print(cos(0), cos(M_PI));
+'''
+output = '''
+1.0 -1.0
+'''
+see = ["sin", "acos"]
+
+[[function]]
+name = "tan"
+summary = "Tangent"
+params = [["x", "An angle in radians."]]
+returns = "The tangent of `x`."
+
+[[function.example]]
+code = '''
+printf("%.4f\n", tan(M_PI / 4));
+'''
+output = '''
+1.0000
+'''
+see = ["atan", "sin"]
+
+[[function]]
+name = "asin"
+summary = "Arcsine"
+params = [["x", "A number from -1 to 1."]]
+returns = "The angle in radians, from -π/2 to π/2, whose sine is `x`; NaN outside -1 to 1."
+
+[[function.example]]
+code = '''
+printf("%.4f\n", asin(1));
+'''
+output = '''
+1.5708
+'''
+see = ["sin", "acos"]
+
+[[function]]
+name = "acos"
+summary = "Arccosine"
+params = [["x", "A number from -1 to 1."]]
+returns = "The angle in radians, from 0 to π, whose cosine is `x`; NaN outside -1 to 1."
+
+[[function.example]]
+code = '''
+printf("%.4f\n", acos(-1));
+'''
+output = '''
+3.1416
+'''
+see = ["cos", "asin"]
+
+[[function]]
+name = "atan"
+summary = "Arctangent"
+params = [["x", "Any number."]]
+returns = "The angle in radians, from -π/2 to π/2, whose tangent is `x`."
+
+[[function.example]]
+code = '''
+printf("%.4f\n", atan(1) * 4);
+'''
+output = '''
+3.1416
+'''
+see = ["atan2", "tan"]
+
+[[function]]
+name = "atan2"
+summary = "Arctangent of y/x, by quadrant"
+params = [["y", "The y coordinate."], ["x", "The x coordinate."]]
+returns = "The angle in radians, from -π to π, of the point (`x`, `y`). Unlike `atan(y / x)`, it knows the quadrant and works when `x` is 0."
+
+[[function.example]]
+code = '''
+printf("%.4f %.4f\n", atan2(1, 1), atan2(1, -1));
+'''
+output = '''
+0.7854 2.3562
+'''
+see = ["atan", "hypot"]
+
+[[function]]
+name = "floor"
+summary = "Round down"
+params = [["x", "The number."]]
+returns = "The largest whole number not above `x`, as a `float`. Write `(int) floor(x)` for an int."
+
+[[function.example]]
+code = '''
+print(floor(2.7), floor(-2.1));
+'''
+output = '''
+2.0 -3.0
+'''
+see = ["ceil", "round"]
+
+[[function]]
+name = "ceil"
+summary = "Round up"
+params = [["x", "The number."]]
+returns = "The smallest whole number not below `x`, as a `float`."
+
+[[function.example]]
+code = '''
+print(ceil(2.1), ceil(-2.7));
+'''
+output = '''
+3.0 -2.0
+'''
+see = ["floor", "round"]
+
+[[function]]
+name = "round"
+summary = "Round to the nearest whole number"
+params = [["x", "The number."]]
+returns = "The nearest whole number as a `float`; halves go away from zero, as in C."
+
+[[function.example]]
+code = '''
+print(round(2.5), round(-2.5), round(2.4));
+'''
+output = '''
+3.0 -3.0 2.0
+'''
+see = ["floor", "ceil", "printf"]
+
+[[function]]
+name = "fabs"
+summary = "Absolute value of a float"
+params = [["x", "The number."]]
+returns = "`x` without its sign. For ints, use `abs`."
+
+[[function.example]]
+code = '''
+print(fabs(-3.5));
+'''
+output = '''
+3.5
+'''
+see = ["abs"]
+
+[[function]]
+name = "fmod"
+summary = "Remainder of a division of floats"
+params = [["x", "The number to divide."], ["y", "The number to divide by."]]
+returns = "The remainder of `x / y`, with the sign of `x`, as in C."
+
+[[function.example]]
+code = '''
+print(fmod(7.5, 2), fmod(-7.5, 2));
+'''
+output = '''
+1.5 -1.5
+'''
+see = ["div"]
+
+[[function]]
+name = "hypot"
+summary = "Length of a right triangle's longest side"
+params = [["x", "One side."], ["y", "The other side."]]
+returns = "`sqrt(x*x + y*y)`, computed without overflow on large values."
+
+[[function.example]]
+code = '''
+print(hypot(3, 4));
+'''
+output = '''
+5.0
+'''
+see = ["sqrt", "atan2"]

@@ -1,0 +1,557 @@
+title = "Files and folders"
+intro = '''
+C's `FILE` functions work on a `File` handle that `fopen` makes, and PHP's
+functions read and write whole files and folders. Each throws an `Error`
+with area `"file"` when the system refuses, so
+`string data = file_get_contents(p);` needs no check.
+
+A `File` buffers like C's stdio: reads and writes on one file stay in
+order, and output is written out by `fflush`, `fclose`, or when the
+program ends. The constants `stdin`, `stdout` and `stderr` are the
+standard streams, as `File` values.
+'''
+
+[[type]]
+name = "File"
+description = '''
+An open file. Copies refer to the same open file, and a program cannot
+look inside one. A variable of type `File` needs a value from `fopen`, as a
+channel needs `chan(n)`; write `File?` for one that may be `nil`.
+'''
+
+[[function]]
+name = "fopen"
+summary = "Open a file"
+params = [
+  ["path", "The file's path."],
+  ["mode", "`\"r\"` to read, `\"w\"` to write from empty, `\"a\"` to add at the end; each with an optional `+` to do both."],
+]
+returns = "An open `File`."
+errors = "Throws an `Error` with area `\"file\"` if the file cannot be opened: for example, it does not exist and `mode` is `\"r\"`."
+
+[[function.example]]
+title = "Writing, then reading back"
+code = '''
+File f = fopen("notes.txt", "w");
+fprintf(f, "%d apples\n", 3);
+fputs("pears\n", f);
+fclose(f);
+
+File r = fopen("notes.txt", "r");
+string? line = fgets(r);
+while (line != nil) {
+    printf("read: %s", (string) line);
+    line = fgets(r);
+}
+fclose(r);
+remove("notes.txt");
+'''
+output = '''
+read: 3 apples
+read: pears
+'''
+see = ["fclose", "fgets", "fprintf", "file_get_contents"]
+
+[[function]]
+name = "fclose"
+summary = "Close a file"
+description = "Writes out any buffered output and closes the file. Using a `File` after closing it throws."
+params = [["f", "The file."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"file\"` if the buffered output cannot be written."
+
+[[function.example]]
+code = '''
+File f = fopen("x.txt", "w");
+fclose(f);
+try {
+    fputs("late", f);
+} catch (Error e) {
+    print(e.area, e.msg);
+}
+remove("x.txt");
+'''
+output = '''
+file fputs: the file is closed
+'''
+see = ["fopen", "fflush"]
+
+[[function]]
+name = "fflush"
+summary = "Write out a file's buffered output"
+description = "Useful before another program reads the file, or with `stdout` to show a prompt before reading input."
+params = [["f", "The file."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"file\"` if the output cannot be written."
+
+[[function.example]]
+code = '''
+fprintf(stdout, "Saving... ");
+fflush(stdout);
+puts("done");
+'''
+output = '''
+Saving... done
+'''
+see = ["fclose"]
+
+[[function]]
+name = "fprintf"
+summary = "Write formatted text to a file"
+description = "Formats like `printf`, writing to `f`. `fprintf(stderr, ...)` writes to standard error."
+params = [
+  ["f", "The file."],
+  ["format", "The text, with one conversion for each value."],
+  ["args", "The values."],
+]
+returns = "The number of bytes written."
+errors = "As for `printf`, and an `Error` with area `\"file\"` on a closed file."
+
+[[function.example]]
+code = '''
+fprintf(stdout, "%s has %d items\n", "cart", 3);
+'''
+output = '''
+cart has 3 items
+'''
+see = ["printf", "fputs"]
+
+[[function]]
+name = "fputs"
+summary = "Write a string to a file"
+description = "Unlike `puts`, it adds no newline. Note the order of the parameters, which follows C."
+params = [
+  ["s", "The text."],
+  ["f", "The file."],
+]
+returns = "A non-negative number, as in C."
+errors = "Throws an `Error` with area `\"file\"` on a closed file."
+
+[[function.example]]
+code = '''
+fputs("no newline here", stdout);
+fputs("\n", stdout);
+'''
+output = '''
+no newline here
+'''
+see = ["puts", "fprintf"]
+
+[[function]]
+name = "fputc"
+summary = "Write one character to a file"
+params = [
+  ["c", "The character."],
+  ["f", "The file."],
+]
+returns = "The character's code."
+errors = "Throws an `Error` with area `\"file\"` on a closed file."
+
+[[function.example]]
+code = '''
+fputc('A', stdout);
+fputc('\n', stdout);
+'''
+output = '''
+A
+'''
+see = ["putchar", "fgetc"]
+
+[[function]]
+name = "fscanf"
+summary = "Read formatted values from a file"
+description = "Works like `scanf`, reading from `f`."
+params = [
+  ["f", "The file."],
+  ["format", "What to read."],
+  ["vars", "The variables to fill."],
+]
+returns = "How many variables were stored, or `EOF` (-1) at the end of the file."
+errors = "As for `scanf`, and an `Error` with area `\"file\"` on a closed file."
+
+[[function.example]]
+code = '''
+file_put_contents("scores.txt", "ana 30\nluis 41\n");
+File f = fopen("scores.txt", "r");
+string name = "";
+int score = 0;
+while (fscanf(f, "%s %d", &name, &score) == 2) {
+    print(name, score);
+}
+fclose(f);
+remove("scores.txt");
+'''
+output = '''
+ana 30
+luis 41
+'''
+see = ["scanf", "fgets"]
+
+[[function]]
+name = "fgets"
+summary = "Read a line from a file"
+params = [["f", "The file."]]
+returns = "The next line with its newline (the last line may have none), or `nil` at the end of the file. Inside a `while (line != nil)` loop, write `(string) line` to use it as a `string`."
+errors = "Throws an `Error` with area `\"file\"` on a closed file."
+
+[[function.example]]
+title = "Reading standard input line by line"
+code = '''
+string? line = fgets(stdin);
+while (line != nil) {
+    printf("> %s", toupper((string) line));
+    line = fgets(stdin);
+}
+'''
+input = '''
+one
+two
+'''
+output = '''
+> ONE
+> TWO
+'''
+see = ["fopen", "fgetc", "sock_readline"]
+
+[[function]]
+name = "fgetc"
+summary = "Read one character from a file"
+params = [["f", "The file."]]
+returns = "The character's code as an `int`, or `EOF` (-1) at the end of the file."
+errors = "Throws an `Error` with area `\"file\"` on a closed file."
+
+[[function.example]]
+code = '''
+file_put_contents("ab.txt", "ab");
+File f = fopen("ab.txt", "r");
+print(fgetc(f), fgetc(f), fgetc(f));
+fclose(f);
+remove("ab.txt");
+'''
+output = '''
+97 98 -1
+'''
+see = ["getchar", "feof"]
+
+[[function]]
+name = "feof"
+summary = "Whether a read reached the end of a file"
+description = "As in C, it turns true only after a read has tried to go past the end."
+params = [["f", "The file."]]
+returns = "`true` once a read hit the end."
+
+[[function.example]]
+code = '''
+file_put_contents("one.txt", "x");
+File f = fopen("one.txt", "r");
+fgetc(f);
+print(feof(f));
+fgetc(f);
+print(feof(f));
+fclose(f);
+remove("one.txt");
+'''
+output = '''
+false
+true
+'''
+see = ["fgetc", "fgets"]
+
+[[function]]
+name = "remove"
+summary = "Delete a file or an empty folder"
+params = [["path", "The path."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"file\"` if the path does not exist or cannot be removed."
+
+[[function.example]]
+code = '''
+file_put_contents("tmp.txt", "x");
+remove("tmp.txt");
+print(file_exists("tmp.txt"));
+'''
+output = '''
+false
+'''
+see = ["rmdir", "rename"]
+
+[[function]]
+name = "rename"
+summary = "Rename or move a file or folder"
+params = [
+  ["from", "The current path."],
+  ["to", "The new path; a file already there is replaced."],
+]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"file\"` if the system refuses."
+
+[[function.example]]
+code = '''
+file_put_contents("draft.txt", "x");
+rename("draft.txt", "final.txt");
+print(file_exists("draft.txt"), file_exists("final.txt"));
+remove("final.txt");
+'''
+output = '''
+false true
+'''
+see = ["copy", "remove"]
+
+[[function]]
+name = "file_get_contents"
+summary = "Read a whole file"
+params = [["path", "The file's path."]]
+returns = "The file's text. Bytes that are not UTF-8 become `�`."
+errors = "Throws an `Error` with area `\"file\"` if the file cannot be read."
+
+[[function.example]]
+code = '''
+file_put_contents("hello.txt", "Hello\nworld\n");
+string text = file_get_contents("hello.txt");
+print(len(explode("\n", trim(text))), "lines");
+remove("hello.txt");
+try {
+    file_get_contents("missing.txt");
+} catch (Error e) {
+    print(e.area);
+}
+'''
+output = '''
+2 lines
+file
+'''
+see = ["file_put_contents", "fopen"]
+
+[[function]]
+name = "file_put_contents"
+summary = "Write a whole file"
+description = "Creates the file, or replaces what it held."
+params = [
+  ["path", "The file's path."],
+  ["data", "The text to write."],
+]
+returns = "The number of bytes written."
+errors = "Throws an `Error` with area `\"file\"` if the file cannot be written."
+
+[[function.example]]
+code = '''
+print(file_put_contents("greeting.txt", "¡Hola!"));
+remove("greeting.txt");
+'''
+output = '''
+7
+'''
+see = ["file_get_contents"]
+
+[[function]]
+name = "file_exists"
+summary = "Whether something exists at a path"
+params = [["path", "The path."]]
+returns = "`true` for a file or a folder."
+
+[[function.example]]
+code = '''
+print(file_exists("."), file_exists("no-such-file"));
+'''
+output = '''
+true false
+'''
+see = ["is_file", "is_dir"]
+
+[[function]]
+name = "is_file"
+summary = "Whether a path is a file"
+params = [["path", "The path."]]
+returns = "`true` for a file; `false` for a folder or nothing."
+
+[[function.example]]
+code = '''
+file_put_contents("f.txt", "");
+print(is_file("f.txt"), is_file("."));
+remove("f.txt");
+'''
+output = '''
+true false
+'''
+see = ["is_dir", "file_exists"]
+
+[[function]]
+name = "is_dir"
+summary = "Whether a path is a folder"
+params = [["path", "The path."]]
+returns = "`true` for a folder."
+
+[[function.example]]
+code = '''
+print(is_dir("."), is_dir("no-such-folder"));
+'''
+output = '''
+true false
+'''
+see = ["is_file", "mkdir"]
+
+[[function]]
+name = "filesize"
+summary = "A file's size in bytes"
+params = [["path", "The file's path."]]
+returns = "The size in bytes."
+errors = "Throws an `Error` with area `\"file\"` if the file does not exist."
+
+[[function.example]]
+code = '''
+file_put_contents("five.txt", "hello");
+print(filesize("five.txt"));
+remove("five.txt");
+'''
+output = '''
+5
+'''
+see = ["file_get_contents"]
+
+[[function]]
+name = "mkdir"
+summary = "Make a folder"
+params = [["path", "The new folder's path; its parent must exist."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"file\"` if the folder exists or cannot be made."
+
+[[function.example]]
+code = '''
+mkdir("photos");
+print(is_dir("photos"));
+rmdir("photos");
+'''
+output = '''
+true
+'''
+see = ["rmdir", "scandir"]
+
+[[function]]
+name = "rmdir"
+summary = "Remove an empty folder"
+params = [["path", "The folder's path."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"file\"` if the folder is not empty or does not exist."
+
+[[function.example]]
+code = '''
+mkdir("empty");
+rmdir("empty");
+print(file_exists("empty"));
+'''
+output = '''
+false
+'''
+see = ["mkdir", "remove"]
+
+[[function]]
+name = "scandir"
+summary = "List a folder"
+params = [["path", "The folder's path."]]
+returns = "The names in the folder, sorted, without `.` and `..`."
+errors = "Throws an `Error` with area `\"file\"` if the folder cannot be read."
+
+[[function.example]]
+code = '''
+mkdir("box");
+file_put_contents("box/b.txt", "");
+file_put_contents("box/a.txt", "");
+print(scandir("box"));
+for (string name in scandir("box")) {
+    remove("box/" + name);
+}
+rmdir("box");
+'''
+output = '''
+["a.txt", "b.txt"]
+'''
+see = ["is_dir", "mkdir"]
+
+[[function]]
+name = "getcwd"
+summary = "The current folder"
+returns = "The absolute path of the current working folder."
+
+[[function.example]]
+code = '''
+print(substr(getcwd(), 0, 1));
+'''
+output = '''
+/
+'''
+see = ["chdir"]
+
+[[function]]
+name = "chdir"
+summary = "Change the current folder"
+description = "Relative paths are read from the current folder. It changes for the whole program, every spin included."
+params = [["path", "The folder to move to."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"file\"` if the folder does not exist."
+
+[[function.example]]
+code = '''
+string home = getcwd();
+mkdir("inside");
+chdir("inside");
+print(basename(getcwd()));
+chdir(home);
+rmdir("inside");
+'''
+output = '''
+inside
+'''
+see = ["getcwd"]
+
+[[function]]
+name = "copy"
+summary = "Copy a file"
+params = [
+  ["from", "The file to copy."],
+  ["to", "The new file; a file already there is replaced."],
+]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"file\"` if the system refuses."
+
+[[function.example]]
+code = '''
+file_put_contents("a.txt", "same");
+copy("a.txt", "b.txt");
+print(file_get_contents("b.txt"));
+remove("a.txt");
+remove("b.txt");
+'''
+output = '''
+same
+'''
+see = ["rename"]
+
+[[function]]
+name = "basename"
+summary = "The last part of a path"
+params = [["path", "The path."]]
+returns = "The name after the last `/`; a `/` at the end is ignored, as in PHP."
+
+[[function.example]]
+code = '''
+print(basename("/a/b/c.txt"), basename("dir/"));
+'''
+output = '''
+c.txt dir
+'''
+see = ["dirname"]
+
+[[function]]
+name = "dirname"
+summary = "A path without its last part"
+params = [["path", "The path."]]
+returns = "The folder part, as in PHP: `\".\"` for a bare name."
+
+[[function.example]]
+code = '''
+print(dirname("/a/b/c.txt"), dirname("notes.md"));
+'''
+output = '''
+/a/b .
+'''
+see = ["basename"]

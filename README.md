@@ -298,6 +298,11 @@ live next to the code in [`docs/spinor`](docs/spinor) and
 [`docs/spine`](docs/spine). They include the agent skills and
 [`docs/DESIGN.md`](docs/DESIGN.md), so each text is written once.
 
+The Spine book has an API reference with a page for every function, in
+the style of the PHP manual. The pages are generated from
+`docs/spine/api/*.toml` by a test that also runs every example on them,
+so the reference cannot drift from the code.
+
 ```sh
 mdbook serve docs/spine        # http://localhost:3000
 ```

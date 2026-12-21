@@ -1,0 +1,88 @@
+title = "Running programs"
+intro = '''
+Two functions start other programs, using tokio's process support. While a
+program runs, the spin that started it waits without holding its worker
+thread, so other spins keep running.
+'''
+
+[[type]]
+name = "ProcessResult"
+description = '''
+What `run` returns: the exit code, everything the program wrote to its
+standard output and standard error, and whether it was stopped for taking
+too long.
+'''
+
+[[function]]
+name = "run"
+summary = "Run a program and collect its output"
+description = '''
+Starts `program` with the arguments in `args` and waits for it to end. No
+shell is involved, so spaces, `$`, `;` or `*` in an argument reach the
+program exactly as written: this is the safe way to pass outside data to a
+program. `program` is looked up in the folders of `PATH`.
+'''
+params = [
+  ["program", "The program's name or path, such as `\"git\"` or `\"/bin/ls\"`."],
+  ["args", "The arguments, one string each."],
+  ["input", "Text for the program's standard input; `\"\"` for none."],
+  ["timeout_ms", "Stop the program after this many milliseconds; 0 for no limit."],
+]
+returns = "A `ProcessResult`. A program stopped for its timeout gives `code` -1 and `timed_out` true."
+errors = "Throws an `Error` with area `\"process\"` if the program cannot be started (for example, it does not exist)."
+
+[[function.example]]
+title = "Arguments stay literal"
+code = '''
+ProcessResult r = run("echo", ["hello", "$HOME; rm -rf /"], "", 0);
+print(r.code, trim(r.out));
+'''
+output = '''
+0 hello $HOME; rm -rf /
+'''
+
+[[function.example]]
+title = "Standard input, exit codes and timeouts"
+code = '''
+ProcessResult r = run("sort", [], "pear\napple\nfig\n", 5000);
+print(explode("\n", trim(r.out)));
+r = run("sh", ["-c", "echo oops >&2; exit 3"], "", 5000);
+print(r.code, trim(r.err));
+r = run("sleep", ["5"], "", 100);
+print(r.code, r.timed_out);
+try {
+    run("no-such-program", [], "", 0);
+} catch (Error e) {
+    print(e.area);
+}
+'''
+output = '''
+["apple", "fig", "pear"]
+3 oops
+-1 true
+process
+'''
+see = ["system"]
+
+[[function]]
+name = "system"
+summary = "Run a shell command"
+description = '''
+Runs `command` through `/bin/sh -c`, as C's `system()` does. The command
+shares the program's standard input and output. Shell syntax such as
+pipes works here, which is also the danger: never build `command` from
+text a user typed. Use `run` for that.
+'''
+params = [["command", "A shell command line."]]
+returns = "The command's exit code."
+errors = "Throws an `Error` with area `\"process\"` if the shell cannot be started."
+
+[[function.example]]
+code = '''
+int status = system("exit 7");
+print(status);
+'''
+output = '''
+7
+'''
+see = ["run"]

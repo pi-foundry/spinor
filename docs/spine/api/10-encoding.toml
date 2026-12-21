@@ -1,0 +1,199 @@
+title = "URLs, base64 and hashes"
+intro = '''
+From the [url](https://crates.io/crates/url),
+[percent-encoding](https://crates.io/crates/percent-encoding),
+[base64](https://crates.io/crates/base64), [md-5](https://crates.io/crates/md-5)
+and [sha2](https://crates.io/crates/sha2) crates.
+'''
+
+[[type]]
+name = "Url"
+description = '''
+A parsed URL. `port` is the one written, or the scheme's usual one (80
+for `http`, 443 for `https`), or 0. `params` holds the query decoded into a
+dict; `query` keeps it as written.
+'''
+
+[[function]]
+name = "url_parse"
+summary = "Split a URL into its parts"
+description = "Follows the WHATWG URL rules, the ones browsers use, so it reads URLs the way a browser would."
+params = [["s", "An absolute URL."]]
+returns = "A `Url`."
+errors = "Throws an `Error` with area `\"url\"` if `s` is not an absolute URL."
+
+[[function.example]]
+code = '''
+Url u = url_parse("https://ana@example.com:8443/search?q=spine+lang&n=2#top");
+print(u.scheme, u.user, u.host, u.port, u.path, u.fragment);
+print(u.query, u.params["q"]);
+print(url_parse("http://example.com").port);
+'''
+output = '''
+https ana example.com 8443 /search top
+q=spine+lang&n=2 spine lang
+80
+'''
+see = ["url_join", "urldecode"]
+
+[[function]]
+name = "url_join"
+summary = "Follow a link from a page's URL"
+description = "Reads `ref` relative to `base`, as a browser does when it follows a link on the page at `base`."
+params = [
+  ["base", "The absolute URL of the page."],
+  ["ref", "The link: absolute, or relative such as `../c.html` or `/root`."],
+]
+returns = "The absolute URL."
+errors = "Throws an `Error` with area `\"url\"` if `base` is not an absolute URL."
+
+[[function.example]]
+code = '''
+print(url_join("https://example.com/docs/a/b.html", "../c.html"));
+print(url_join("https://example.com/x/", "/root"));
+'''
+output = '''
+https://example.com/docs/c.html
+https://example.com/root
+'''
+see = ["url_parse"]
+
+[[function]]
+name = "urlencode"
+summary = "Encode text for a URL query or a form"
+description = "Works as PHP's `urlencode`: a space becomes `+`, and every byte except letters, digits and `-_.` becomes `%XX`."
+params = [["s", "The text."]]
+returns = "The encoded text."
+
+[[function.example]]
+code = '''
+string q = "fish & chips";
+print("https://example.com/search?q=" + urlencode(q));
+'''
+output = '''
+https://example.com/search?q=fish+%26+chips
+'''
+see = ["urldecode", "url_parse"]
+
+[[function]]
+name = "urldecode"
+summary = "Decode URL-encoded text"
+description = "The reverse of `urlencode`: `+` becomes a space and `%XX` becomes its byte. Bytes that are not UTF-8 become `�`."
+params = [["s", "The encoded text."]]
+returns = "The decoded text."
+
+[[function.example]]
+code = '''
+print(urldecode("fish+%26+chips"), urldecode("caf%C3%A9"));
+'''
+output = '''
+fish & chips café
+'''
+see = ["urlencode"]
+
+[[function]]
+name = "base64_encode"
+summary = "Encode text as base64"
+description = "Uses the standard alphabet with `=` padding, encoding the string's UTF-8 bytes."
+params = [["s", "The text."]]
+returns = "The base64 text."
+
+[[function.example]]
+code = '''
+print(base64_encode("Hello, Spine"));
+print(base64_encode("ana:secret"));
+'''
+output = '''
+SGVsbG8sIFNwaW5l
+YW5hOnNlY3JldA==
+'''
+see = ["base64_decode", "base64_encode_bytes"]
+
+[[function]]
+name = "base64_decode"
+summary = "Decode base64 into text"
+description = "Takes the standard or the URL-safe alphabet, with or without padding, and ignores line breaks."
+params = [["s", "The base64 text."]]
+returns = "The decoded text."
+errors = "Throws an `Error` with area `\"base64\"` if `s` is not base64, or if the bytes are not UTF-8 text (use `base64_decode_bytes` for binary data)."
+
+[[function.example]]
+code = '''
+print(base64_decode("SGVsbG8sIFNwaW5l"));
+print(base64_decode("SGVsbG8"));
+try {
+    base64_decode("/w==");
+} catch (Error e) {
+    print(e.msg);
+}
+'''
+output = '''
+Hello, Spine
+Hello
+base64_decode: the bytes are not UTF-8 text; use base64_decode_bytes
+'''
+see = ["base64_encode", "base64_decode_bytes"]
+
+[[function]]
+name = "base64_encode_bytes"
+summary = "Encode binary data as base64"
+params = [["bytes", "The bytes, as a `list int` of values from 0 to 255."]]
+returns = "The base64 text."
+errors = "Throws an `Error` with area `\"base64\"` if a value is outside 0 to 255."
+
+[[function.example]]
+code = '''
+print(base64_encode_bytes([0, 255, 16]));
+'''
+output = '''
+AP8Q
+'''
+see = ["base64_decode_bytes", "resp_bytes"]
+
+[[function]]
+name = "base64_decode_bytes"
+summary = "Decode base64 into binary data"
+params = [["s", "The base64 text."]]
+returns = "The bytes, as a `list int`."
+errors = "Throws an `Error` with area `\"base64\"` if `s` is not base64."
+
+[[function.example]]
+code = '''
+print(base64_decode_bytes("AP8Q"));
+'''
+output = '''
+[0, 255, 16]
+'''
+see = ["base64_encode_bytes", "ws_send_bytes"]
+
+[[function]]
+name = "md5"
+summary = "The MD5 hash of a string"
+description = "MD5 is broken for security: use it for checksums and old protocols only, never for passwords or signatures."
+params = [["s", "The text; its UTF-8 bytes are hashed."]]
+returns = "The hash as 32 lowercase hex digits."
+
+[[function.example]]
+code = '''
+print(md5("hello"));
+'''
+output = '''
+5d41402abc4b2a76b9719d911017c592
+'''
+see = ["sha256"]
+
+[[function]]
+name = "sha256"
+summary = "The SHA-256 hash of a string"
+description = "A plain hash: to store passwords, a slow password hash such as Argon2 is needed, which Spine does not offer."
+params = [["s", "The text; its UTF-8 bytes are hashed."]]
+returns = "The hash as 64 lowercase hex digits."
+
+[[function.example]]
+code = '''
+print(sha256("hello"));
+'''
+output = '''
+2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+'''
+see = ["md5"]

@@ -6,6 +6,9 @@ functions. Every function is always in scope: there is no module system
 and nothing to import. A program cannot define a function or struct with
 a stdlib name.
 
+This chapter is a tour. The [API reference](api/index.md) has a page for
+every function, with its parameters, errors and tested examples.
+
 A function that fails throws the built-in
 `struct Error { string area; string msg; }`, with the area naming the part
 of the library, so a program can catch it:

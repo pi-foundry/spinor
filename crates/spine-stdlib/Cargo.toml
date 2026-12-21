@@ -60,3 +60,4 @@ libc = "0.2"
 [dev-dependencies]
 # The TLS test makes a self-signed certificate.
 rcgen = "0.14"
+toml = "1.2.3"

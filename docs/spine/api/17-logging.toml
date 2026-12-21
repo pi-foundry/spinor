@@ -1,0 +1,139 @@
+title = "Logging"
+intro = '''
+Structured logs, one JSON object a line:
+`{"time":"2026-12-20T22:41:07.512Z","level":"info","msg":"started","port":"8080"}`.
+Lines go to standard error unless `log_file` names a file. Each line is
+written whole and flushed at once, so lines from different spins never
+mix, and a crash loses nothing already logged.
+'''
+
+[[function]]
+name = "log_info"
+summary = "Log a normal event"
+description = "Writes a line at level `info`. The `fields` are added to the line; they cannot replace `time`, `level` or `msg`."
+params = [
+  ["msg", "What happened."],
+  ["fields", "Extra details; `{}` for none."],
+]
+returns = "Nothing."
+
+[[function.example]]
+title = "Logging to a file and reading it back"
+code = '''
+struct Line {
+    string level;
+    string msg;
+    string user;
+}
+
+func main() {
+    log_file("app.log", 0, 1);
+    log_info("signed in", {"user": "ana"});
+    log_debug("not written: below the level", {});
+    log_warn("slow answer", {});
+    log_file("", 0, 0);
+    for (string text in explode("\n", trim(file_get_contents("app.log")))) {
+        Line l = json_decode(text);
+        print(l.level, l.msg, "[" + l.user + "]");
+    }
+    remove("app.log");
+    return;
+}
+'''
+output = '''
+info signed in [ana]
+warn slow answer []
+'''
+see = ["log_debug", "log_warn", "log_error", "log_file"]
+
+[[function]]
+name = "log_debug"
+summary = "Log a detail for debugging"
+description = "Writes a line at level `debug`, but only after `log_level(\"debug\")`."
+params = [
+  ["msg", "What happened."],
+  ["fields", "Extra details; `{}` for none."],
+]
+returns = "Nothing."
+see = ["log_level", "log_info"]
+
+[[function]]
+name = "log_warn"
+summary = "Log something worth a look"
+params = [
+  ["msg", "What happened."],
+  ["fields", "Extra details; `{}` for none."],
+]
+returns = "Nothing."
+see = ["log_info", "log_error"]
+
+[[function]]
+name = "log_error"
+summary = "Log a failure"
+params = [
+  ["msg", "What happened."],
+  ["fields", "Extra details; `{}` for none."],
+]
+returns = "Nothing."
+
+[[function.example]]
+code = '''
+try {
+    file_get_contents("settings.json");
+} catch (Error e) {
+    log_error("cannot read the settings", {"area": e.area, "error": e.msg});
+}
+'''
+see = ["log_warn"]
+
+[[function]]
+name = "log_level"
+summary = "Choose which lines are written"
+params = [["level", "`\"debug\"`, `\"info\"` (the default), `\"warn\"` or `\"error\"`: lines below it are dropped."]]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"log\"` for an unknown level."
+
+[[function.example]]
+code = '''
+log_level("warn");
+log_info("dropped", {});
+try {
+    log_level("loud");
+} catch (Error e) {
+    print(e.msg);
+}
+'''
+output = '''
+unknown level "loud"; use debug, info, warn or error
+'''
+see = ["log_debug"]
+
+[[function]]
+name = "log_file"
+summary = "Log to a file, with rotation"
+description = '''
+Writes later lines to `path`, appending. Once the file passes
+`max_bytes`, it becomes `path.1` (the old `.1` becomes `.2`, and so on)
+and a new file starts; `keep` old files stay. Rotation is the
+[file-rotate](https://crates.io/crates/file-rotate) crate's.
+'''
+params = [
+  ["path", "The log file; `\"\"` goes back to standard error."],
+  ["max_bytes", "The size that starts a new file; 0 never rotates."],
+  ["keep", "How many old files to keep (at least 1)."],
+]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"log\"` if the file cannot be opened."
+
+[[function.example]]
+code = '''
+log_file("server.log", 1048576, 5);
+log_info("started", {"port": "8080"});
+log_file("", 0, 0);
+print(file_exists("server.log"));
+remove("server.log");
+'''
+output = '''
+true
+'''
+see = ["log_info", "log_level"]

@@ -1,0 +1,463 @@
+title = "HTTP"
+intro = '''
+A web server and client. The server is [axum](https://crates.io/crates/axum)
+on [hyper](https://crates.io/crates/hyper), and the client is
+[reqwest](https://crates.io/crates/reqwest). The server hands each request
+to the program as a value on a channel; the program answers with
+`respond`, from any spin, in any order. The [Web applications](../web.md)
+chapter explains how the pieces fit together and how to deploy.
+
+The server checks each request against the routes before the program sees
+it: no route gives `404`, the wrong method `405` (with `Allow`), a body
+over the limit `413`, and a malformed request `400`.
+'''
+
+[[type]]
+name = "HttpServer"
+description = "A server being set up or running. Make one with `http_server`, add routes, then `http_start` it."
+
+[[type]]
+name = "HttpRequest"
+description = '''
+One request. `route` is the pattern that matched (`"/users/{id}"`) and
+`params` holds its parts (`{"id": "42"}`). `query`, `cookies` and `form`
+(a urlencoded form body) come decoded; header names are lowercase. `id`
+is what `respond` uses to find the request; `websocket` is true when the
+client asks to become a WebSocket.
+'''
+
+[[type]]
+name = "HttpResponse"
+description = '''
+An answer, or what the client got back. Make one with the `resp_`
+functions or as a struct literal. `bytes` holds a binary body (each value
+0 to 255), sent instead of `body` when it is not empty. `cookies` holds
+`Set-Cookie` values, which `set_cookie` adds. In a response the client got,
+header names are lowercase.
+'''
+
+[[function]]
+name = "http_server"
+summary = "Make a web server to set up"
+description = "Makes a server that is not listening yet. Add routes with `http_route`, files with `http_static`, then call `http_start`."
+params = [["address", "`\"127.0.0.1:8080\"`, `\":8080\"` for every interface, or `\"127.0.0.1:0\"` for any free port."]]
+returns = "An `HttpServer`."
+errors = "Throws an `Error` with area `\"http\"` for a malformed address."
+
+[[function.example]]
+title = "A small JSON API, tested by its own client"
+code = '''
+struct Item {
+    string name;
+    int qty;
+}
+
+func serve(requests chan HttpRequest) {
+    for (HttpRequest r in requests) {
+        if (r.route == "/hello/{name}") {
+            respond(r, resp_text(200, "Hello, " + r.params["name"] + "!"));
+        } else if (r.route == "/items") {
+            Item it = json_decode(r.body);
+            respond(r, resp_json(201, {"saved": it.name}));
+        }
+    }
+    return;
+}
+
+func main() {
+    HttpServer s = http_server("127.0.0.1:0");
+    http_route(s, "GET", "/hello/{name}");
+    http_route(s, "POST", "/items");
+    spin serve(http_start(s));
+
+    string base = "http://" + http_address(s);
+    HttpResponse r = http_get(base + "/hello/Ana");
+    print(r.status, r.body);
+    r = http_post(base + "/items", "application/json", json_encode(Item{name: "pen", qty: 2}));
+    print(r.status, r.body);
+    print(http_get(base + "/missing").status);
+    http_stop(s, 1000);
+    return;
+}
+'''
+output = '''
+200 Hello, Ana!
+201 {"saved":"pen"}
+404
+'''
+see = ["http_route", "http_start", "respond"]
+
+[[function]]
+name = "http_route"
+summary = "Send matching requests to the program"
+description = '''
+Paths may hold parameters: `/users/{id}` matches one part, and
+`/files/{*rest}` matches the rest of the path. The request's `route`
+field tells the program which pattern matched.
+'''
+params = [
+  ["s", "The server, before `http_start`."],
+  ["method", "`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`, `\"*\"` for any method, or `\"WS\"` for a WebSocket."],
+  ["path", "The path pattern."],
+]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"http\"` for a bad method or pattern, or after `http_start`."
+
+[[function.example]]
+code = '''
+func main() {
+    HttpServer s = http_server("127.0.0.1:0");
+    http_route(s, "GET", "/users/{id}");
+    http_route(s, "*", "/files/{*rest}");
+    http_route(s, "WS", "/chat/{room}");
+    return;
+}
+'''
+see = ["http_server", "http_static"]
+
+[[function]]
+name = "http_static"
+summary = "Serve a folder of files"
+description = "Serves the files of `folder` under the path `prefix`, with content types from their names, without involving the program. A path that would leave the folder (`..`, encoded or not) gets `404`."
+params = [
+  ["s", "The server, before `http_start`."],
+  ["prefix", "The path the files appear under, such as `\"/static\"`."],
+  ["folder", "The folder on disk."],
+]
+returns = "Nothing."
+
+[[function.example]]
+code = '''
+func main() {
+    mkdir("public");
+    file_put_contents("public/hello.txt", "static hello");
+    HttpServer s = http_server("127.0.0.1:0");
+    http_static(s, "/static", "public");
+    chan HttpRequest requests = http_start(s);
+    HttpResponse r = http_get("http://" + http_address(s) + "/static/hello.txt");
+    print(r.status, r.body);
+    http_stop(s, 1000);
+    remove("public/hello.txt");
+    rmdir("public");
+    return;
+}
+'''
+output = '''
+200 static hello
+'''
+see = ["http_route"]
+
+[[function]]
+name = "http_limits"
+summary = "Limit body size and answer time"
+params = [
+  ["s", "The server, before `http_start`."],
+  ["max_body", "The largest request body (and WebSocket message) in bytes; the default is 1 MiB."],
+  ["timeout_ms", "How long the program has to answer before the client gets `503`; the default is 30 s."],
+]
+returns = "Nothing."
+
+[[function.example]]
+code = '''
+func main() {
+    HttpServer s = http_server("127.0.0.1:0");
+    http_limits(s, 10, 30000);
+    http_route(s, "POST", "/upload");
+    chan HttpRequest requests = http_start(s);
+    HttpResponse r = http_post("http://" + http_address(s) + "/upload", "text/plain", "far more than ten bytes");
+    print(r.status);
+    http_stop(s, 1000);
+    return;
+}
+'''
+output = '''
+413
+'''
+see = ["http_server"]
+
+[[function]]
+name = "http_tls"
+summary = "Serve HTTPS"
+description = '''
+Serves HTTPS with a certificate chain and a private key from PEM files,
+using rustls. Spine does not get or renew certificates: obtain them
+elsewhere (for example with certbot) and restart the program after a
+renewal, or run plain HTTP behind a proxy such as Caddy.
+'''
+params = [
+  ["s", "The server, before `http_start`."],
+  ["cert_file", "The certificate chain, in PEM."],
+  ["key_file", "The private key, in PEM."],
+]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"http\"` if the files cannot be read or do not match."
+
+[[function.example]]
+code = '''
+func main() {
+    HttpServer s = http_server(":443");
+    http_tls(s, "/etc/letsencrypt/live/example.com/fullchain.pem",
+             "/etc/letsencrypt/live/example.com/privkey.pem");
+    return;
+}
+'''
+run = false
+see = ["http_server"]
+
+[[function]]
+name = "http_start"
+summary = "Start listening"
+params = [["s", "The set-up server."]]
+returns = "The `chan HttpRequest` the requests arrive on. Several spins may read it. Keep it in a variable: once nothing refers to it, the server stops, as if it were closed."
+errors = "Throws an `Error` with area `\"http\"` if the address is taken."
+see = ["http_server", "http_stop", "respond"]
+
+[[function]]
+name = "http_address"
+summary = "Where a server listens"
+description = "Useful with port 0, which picks any free port."
+params = [["s", "The started server."]]
+returns = "The address with the real port, such as `\"127.0.0.1:41733\"`."
+
+[[function.example]]
+code = '''
+func main() {
+    HttpServer s = http_server("127.0.0.1:0");
+    chan HttpRequest requests = http_start(s);
+    print(strncmp(http_address(s), "127.0.0.1:", 10) == 0);
+    http_stop(s, 1000);
+    return;
+}
+'''
+output = '''
+true
+'''
+see = ["http_start"]
+
+[[function]]
+name = "http_stop"
+summary = "Stop a server"
+description = "Accepts no more connections, lets requests in progress finish for up to `grace_ms`, then closes the request channel, so a `for` loop over it ends. Closing the channel yourself does the same."
+params = [
+  ["s", "The server."],
+  ["grace_ms", "How long requests in progress may take to finish."],
+]
+returns = "Nothing."
+see = ["http_start"]
+
+[[function]]
+name = "respond"
+summary = "Answer a request"
+description = "Can be called from any spin. Each request takes one answer."
+params = [
+  ["req", "The request."],
+  ["resp", "The answer."],
+]
+returns = "`true`, or `false` if the request was answered already or its time ran out."
+see = ["resp_text", "resp_json", "http_start"]
+
+[[function]]
+name = "http_listen"
+summary = "Start a server that takes every request"
+description = "A server with no routes, started at once: every request reaches the program, whatever its path or method."
+params = [["address", "As for `http_server`."]]
+returns = "The `chan HttpRequest`."
+errors = "Throws an `Error` with area `\"http\"` if the address is taken."
+
+[[function.example]]
+code = '''
+func serve(requests chan HttpRequest) {
+    for (HttpRequest r in requests) {
+        respond(r, resp_text(200, r.method + " " + r.path));
+    }
+    return;
+}
+
+func main() {
+    chan HttpRequest requests = http_listen("127.0.0.1:41233");
+    spin serve(requests);
+    print(http_get("http://127.0.0.1:41233/any/path?x=1").body);
+    close(requests);
+    return;
+}
+'''
+output = '''
+GET /any/path
+'''
+see = ["http_server"]
+
+[[function]]
+name = "resp_text"
+summary = "A plain-text response"
+params = [
+  ["status", "The HTTP status, such as 200."],
+  ["body", "The text."],
+]
+returns = "An `HttpResponse` with `text/plain; charset=utf-8`."
+
+[[function.example]]
+code = '''
+HttpResponse r = resp_text(404, "not here");
+print(r.status, r.headers["Content-Type"], r.body);
+'''
+output = '''
+404 text/plain; charset=utf-8 not here
+'''
+see = ["resp_html", "resp_json", "respond"]
+
+[[function]]
+name = "resp_html"
+summary = "An HTML response"
+params = [
+  ["status", "The HTTP status."],
+  ["body", "The HTML, often from `render`."],
+]
+returns = "An `HttpResponse` with `text/html; charset=utf-8`."
+
+[[function.example]]
+code = '''
+HttpResponse r = resp_html(200, render_string("<h1>{{ t }}</h1>", {"t": "Hi & bye"}));
+print(r.body);
+'''
+output = '''
+<h1>Hi &amp; bye</h1>
+'''
+see = ["render", "resp_text"]
+
+[[function]]
+name = "resp_json"
+summary = "A JSON response"
+params = [
+  ["status", "The HTTP status."],
+  ["x", "Any value with a JSON form: a struct, dict, list ..."],
+]
+returns = "An `HttpResponse` with `application/json`."
+errors = "Throws an `Error` with area `\"json\"` if `x` has no JSON form."
+
+[[function.example]]
+code = '''
+HttpResponse r = resp_json(200, {"ok": [1, 2]});
+print(r.body);
+'''
+output = '''
+{"ok":[1,2]}
+'''
+see = ["json_encode", "resp_text"]
+
+[[function]]
+name = "resp_bytes"
+summary = "A binary response"
+params = [
+  ["status", "The HTTP status."],
+  ["content_type", "Such as `\"image/png\"`."],
+  ["bytes", "The body, as a `list int` of values from 0 to 255."],
+]
+returns = "An `HttpResponse` with that content type."
+
+[[function.example]]
+code = '''
+HttpResponse r = resp_bytes(200, "application/octet-stream", [0, 1, 255]);
+print(r.bytes);
+'''
+output = '''
+[0, 1, 255]
+'''
+see = ["base64_decode_bytes"]
+
+[[function]]
+name = "resp_redirect"
+summary = "Send the browser to another URL"
+description = "Answers `303 See Other`: after a form is posted, the browser loads `url` with a GET, so reloading the page does not post the form again."
+params = [["url", "Where to go: a path such as `\"/\"` or a full URL."]]
+returns = "An `HttpResponse` with status 303 and a `Location` header."
+
+[[function.example]]
+code = '''
+HttpResponse r = resp_redirect("/thanks");
+print(r.status, r.headers["Location"]);
+'''
+output = '''
+303 /thanks
+'''
+see = ["respond", "set_cookie"]
+
+[[function]]
+name = "set_cookie"
+summary = "Add a cookie to a response"
+description = "Changes `r` in place, adding a `Set-Cookie` header. The value is encoded as needed."
+params = [
+  ["r", "A response variable; it changes."],
+  ["name", "The cookie's name."],
+  ["value", "Its value."],
+  ["options", "Cookie attributes, such as `\"Path=/; HttpOnly; Max-Age=3600\"`; `\"\"` for none."],
+]
+returns = "Nothing."
+errors = "Throws an `Error` with area `\"http\"` for a malformed name or options."
+
+[[function.example]]
+code = '''
+HttpResponse r = resp_redirect("/");
+set_cookie(r, "sid", "abc123", "Path=/; HttpOnly");
+print(r.cookies);
+'''
+output = '''
+["sid=abc123; HttpOnly; Path=/"]
+'''
+see = ["resp_redirect"]
+
+[[function]]
+name = "http_get"
+summary = "Fetch a URL"
+description = '''
+Sends a GET request. `http://` and `https://` both work; certificates are
+checked against the system's trusted roots, and `HTTPS_PROXY` and the like
+are honored. Redirects are not followed: a `3xx` comes back as it is, with
+its `location` header. Any status is a response, not an error.
+'''
+params = [["url", "The URL."]]
+returns = "The `HttpResponse`, with lowercase header names."
+errors = "Throws an `Error` with area `\"http\"` for a bad URL, a failed connection, or no answer within 30 seconds."
+see = ["http_post", "http_request"]
+
+[[function]]
+name = "http_post"
+summary = "Post a body to a URL"
+params = [
+  ["url", "The URL."],
+  ["content_type", "Such as `\"application/json\"` or `\"application/x-www-form-urlencoded\"`."],
+  ["body", "The body."],
+]
+returns = "The `HttpResponse`."
+errors = "As for `http_get`."
+see = ["http_get", "http_request", "json_encode"]
+
+[[function]]
+name = "http_request"
+summary = "Send any HTTP request"
+params = [
+  ["method", "`GET`, `POST`, `PUT`, `PATCH`, `DELETE` ..."],
+  ["url", "The URL."],
+  ["headers", "Request headers."],
+  ["body", "The body; `\"\"` for none."],
+  ["timeout_ms", "The time limit; 0 for 30 s."],
+]
+returns = "The `HttpResponse`."
+errors = "As for `http_get`, with this time limit."
+
+[[function.example]]
+code = '''
+func main() {
+    HttpServer s = http_server("127.0.0.1:0");
+    http_route(s, "POST", "/items");
+    chan HttpRequest requests = http_start(s);
+    HttpResponse r = http_request("DELETE", "http://" + http_address(s) + "/items",
+                                  {"Accept": "application/json"}, "", 5000);
+    print(r.status, r.headers["allow"]);
+    http_stop(s, 1000);
+    return;
+}
+'''
+output = '''
+405 POST
+'''
+see = ["http_get", "http_post"]

@@ -1,0 +1,122 @@
+title = "JSON"
+intro = '''
+From [serde_json](https://crates.io/crates/serde_json). Spine values map
+to JSON this way:
+
+| Spine | JSON |
+| --- | --- |
+| `int`, `float` | number |
+| `string`, `char` | string |
+| `bool` | `true`, `false` |
+| `nil` | `null` (only an optional type, `T?`, takes `null`) |
+| `list T`, `set T`, tuples | array |
+| `dict string T`, `dict int T` | object (keys become strings, and back) |
+| structs | object, fields in declared order |
+| channels, handles | no JSON form |
+
+Errors throw an `Error` with area `"json"` that says where:
+`$.items[2].price: expected a float, found a string`.
+'''
+
+[[function]]
+name = "json_encode"
+summary = "A value as compact JSON"
+params = [["x", "Any value with a JSON form."]]
+returns = "The JSON text, with no spaces."
+errors = "Throws an `Error` with area `\"json\"` for a value with no JSON form (a channel, a handle, NaN)."
+
+[[function.example]]
+code = '''
+struct Point {
+    int x;
+    int y;
+}
+
+func main() {
+    print(json_encode(Point{x: 1, y: 2}));
+    print(json_encode({"tags": ["a", "b"], "empty": []}));
+    print(json_encode([1.5, 2.0]));
+    return;
+}
+'''
+output = '''
+{"x":1,"y":2}
+{"empty":[],"tags":["a","b"]}
+[1.5,2.0]
+'''
+see = ["json_pretty", "json_decode", "resp_json"]
+
+[[function]]
+name = "json_pretty"
+summary = "A value as indented JSON"
+params = [["x", "Any value with a JSON form."]]
+returns = "The JSON text, indented by two spaces."
+errors = "As for `json_encode`."
+
+[[function.example]]
+code = '''
+print(json_pretty({"name": "a", "qty": "1"}));
+'''
+output = '''
+{
+  "name": "a",
+  "qty": "1"
+}
+'''
+see = ["json_encode"]
+
+[[function]]
+name = "json_decode"
+summary = "Read JSON into a typed value"
+description = '''
+Reads JSON into the type the program asks for, which comes from where the
+result goes: `Person p = json_decode(s);`. Missing struct fields get their
+zero value, and extra JSON fields are ignored, so a program can read only
+the parts of a large document it needs.
+'''
+params = [["s", "The JSON text."]]
+returns = "A value of the type the context asks for."
+errors = "Throws an `Error` with area `\"json\"` if `s` is not JSON or does not fit the type, naming the place: `$.name: expected a string, found a whole number`."
+
+[[function.example]]
+code = '''
+struct Person {
+    string name;
+    int age;
+    list string tags;
+}
+
+func main() {
+    Person p = json_decode("{\"name\": \"Ana\", \"age\": 30, \"city\": \"Lima\"}");
+    print(p.name, p.age, p.tags);
+    list int xs = json_decode("[1, 2, 3]");
+    print(sum(xs));
+    try {
+        Person bad = json_decode("{\"name\": 5}");
+    } catch (Error e) {
+        print(e.msg);
+    }
+    return;
+}
+'''
+output = '''
+Ana 30 []
+6
+$.name: expected a string, found a whole number
+'''
+see = ["json_encode", "json_valid"]
+
+[[function]]
+name = "json_valid"
+summary = "Whether a string is JSON"
+params = [["s", "The text."]]
+returns = "`true` if `s` is a JSON document."
+
+[[function.example]]
+code = '''
+print(json_valid("{\"a\": 1}"), json_valid("{a: 1}"));
+'''
+output = '''
+true false
+'''
+see = ["json_decode"]

@@ -598,3 +598,29 @@ fn tls_server_with_a_generated_certificate() {
     // Plain HTTP on the TLS port gets no page.
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_server_with_only_static_files_keeps_running() {
+    // A server with no routes once closed its request channel by itself
+    // within about 50 ms, which stopped it.
+    let dir = std::env::temp_dir().join(format!("spine-static-only-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("hello.txt"), "static hello").unwrap();
+    let src = format!(
+        r#"
+func main() {{
+    HttpServer s = http_server("127.0.0.1:0");
+    http_static(s, "/static", "{}");
+    chan HttpRequest requests = http_start(s);
+    sleep(300);
+    HttpResponse r = http_get("http://" + http_address(s) + "/static/hello.txt");
+    print(r.status, r.body);
+    http_stop(s, 1000);
+    return;
+}}
+"#,
+        dir.display()
+    );
+    assert_eq!(output(&src), "200 static hello\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}

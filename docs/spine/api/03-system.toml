@@ -1,0 +1,373 @@
+title = "System and time"
+intro = '''
+From C's `<stdlib.h>` and `<time.h>`. Times here are Unix seconds in an
+`int`, and the conversions use the machine's time zone (the `TZ`
+setting), as C programs do. For milliseconds, RFC 3339 and named time
+zones, see [Time zones and RFC 3339](time.md).
+
+Constants: `RAND_MAX` (32767) is the largest number `rand` gives, and
+`CLOCKS_PER_SEC` (1000000) is the number of `clock()` units in a second.
+'''
+
+[[type]]
+name = "Tm"
+description = '''
+A broken-down time, with C's field names and meanings: `tm_year` counts
+from 1900, `tm_mon` from 0 (January), `tm_wday` from 0 (Sunday), and
+`tm_yday` from 0 (January 1st). `tm_isdst` is above 0 during summer time.
+'''
+
+[[function]]
+name = "atoi"
+summary = "Read the integer at the start of a string"
+description = "Reads an optional sign and digits at the start of `s`, after any white space, as C's `atoi` does. Anything after them is ignored."
+params = [["s", "The text."]]
+returns = "The number, or 0 if `s` does not start with one."
+
+[[function.example]]
+code = '''
+print(atoi("42abc"), atoi("  -7"), atoi("x"));
+'''
+output = '''
+42 -7 0
+'''
+see = ["atof", "strtol", "sscanf"]
+
+[[function]]
+name = "atof"
+summary = "Read the float at the start of a string"
+description = "Reads a number at the start of `s` as C's `atof` does, in every form C accepts: `1.5`, `1e3`, `0x1p4`, `inf`, `nan`."
+params = [["s", "The text."]]
+returns = "The number, or 0.0 if `s` does not start with one."
+
+[[function.example]]
+code = '''
+print(atof("1e3"), atof("3.5kg"), atof("abc"));
+'''
+output = '''
+1000.0 3.5 0.0
+'''
+see = ["atoi", "sscanf"]
+
+[[function]]
+name = "strtol"
+summary = "Read a whole string as an integer in a base"
+description = '''
+Reads `s` as a number written in `base`. Unlike C, the whole string must
+be the number, so a typing mistake is not silently cut short. Base 0
+follows C's prefixes: `0x` for 16, `0` for 8, otherwise 10.
+'''
+params = [
+  ["s", "The text: digits, with an optional sign."],
+  ["base", "2 to 36, or 0 to read the base from the prefix."],
+]
+returns = "The number."
+errors = "Throws an `Error` with area `\"strtol\"` when `s` is not a number in that base."
+
+[[function.example]]
+code = '''
+print(strtol("ff", 16), strtol("0x1F", 0), strtol("101", 2));
+try {
+    strtol("12x", 10);
+} catch (Error e) {
+    print(e.msg);
+}
+'''
+output = '''
+255 31 5
+"12x" is not a number in base 10
+'''
+see = ["atoi", "sprintf"]
+
+[[function]]
+name = "abs"
+summary = "Absolute value of an int"
+description = "For floats, use `fabs`."
+params = [["n", "The number."]]
+returns = "`n` without its sign."
+
+[[function.example]]
+code = '''
+print(abs(-5), abs(3));
+'''
+output = '''
+5 3
+'''
+see = ["fabs"]
+
+[[function]]
+name = "div"
+summary = "Quotient and remainder together"
+description = "Divides `a` by `b`, as C's `div` does. The quotient rounds toward zero, and the remainder has the sign of `a`."
+params = [
+  ["a", "The number to divide."],
+  ["b", "The number to divide by."],
+]
+returns = "A tuple `(quotient, remainder)`."
+errors = "Dividing by zero stops the program with a runtime error, as `/` does."
+
+[[function.example]]
+code = '''
+(int, int) qr = div(17, 5);
+print(qr, qr.0, qr.1);
+print(div(-17, 5));
+'''
+output = '''
+(3, 2) 3 2
+(-3, -2)
+'''
+see = ["fmod"]
+
+[[function]]
+name = "rand"
+summary = "A pseudo-random number"
+description = '''
+The next number from the sample generator in the C standard, so a seed
+gives the same numbers on every machine. A run starts as if `srand(1)` had
+been called. Good for games and simulations, never for secrets.
+'''
+returns = "A number from 0 to `RAND_MAX` (32767)."
+
+[[function.example]]
+title = "Rolling a die"
+code = '''
+srand(1);
+print(rand(), rand());
+int die = rand() % 6 + 1;
+print(die >= 1 && die <= 6);
+'''
+output = '''
+16838 5758
+true
+'''
+see = ["srand"]
+
+[[function]]
+name = "srand"
+summary = "Seed the random numbers"
+description = "Starts the numbers of `rand` again from `seed`. Use `srand(time())` for a different sequence on each run."
+params = [["seed", "Any int."]]
+returns = "Nothing."
+
+[[function.example]]
+code = '''
+srand(42);
+int a = rand();
+srand(42);
+print(a == rand());
+'''
+output = '''
+true
+'''
+see = ["rand", "time"]
+
+[[function]]
+name = "exit"
+summary = "End the program with an exit code"
+description = '''
+Ends the whole program at once, every spin included, as C's `exit` does.
+No `catch` stops it. Standard output is flushed first.
+'''
+params = [["code", "The exit code: 0 for success."]]
+returns = "It does not return."
+
+[[function.example]]
+code = '''
+print("done");
+exit(0);
+print("never printed");
+'''
+output = '''
+done
+'''
+see = ["abort"]
+
+[[function]]
+name = "abort"
+summary = "End the program at once"
+description = "Ends the program with exit code 134, as a C program that calls `abort` does. No `catch` stops it."
+returns = "It does not return."
+see = ["exit"]
+
+[[function]]
+name = "getenv"
+summary = "Read an environment variable"
+params = [["name", "The variable's name, such as `\"HOME\"`."]]
+returns = "The value as a `string?`, or `nil` if the variable is not set."
+
+[[function.example]]
+code = '''
+string? missing = getenv("SPINE_NO_SUCH_VARIABLE");
+print(missing);
+string? home = getenv("HOME");
+if (home != nil) {
+    print("home is set");
+}
+'''
+output = '''
+nil
+home is set
+'''
+see = ["argv"]
+
+[[function]]
+name = "argc"
+summary = "How many command-line arguments there are"
+description = "Counts the program's own file too, as C does: `spine prog.spn a b` gives 3."
+returns = "The number of arguments, at least 1."
+
+[[function.example]]
+code = '''
+print(argc());
+'''
+output = '''
+1
+'''
+see = ["argv"]
+
+[[function]]
+name = "argv"
+summary = "The command-line arguments"
+description = "The program's own file first, then the arguments after it: `spine prog.spn a b` gives `[\"prog.spn\", \"a\", \"b\"]`."
+returns = "A `list string`."
+
+[[function.example]]
+code = '''
+list string args = argv();
+print(args[0]);
+for (int i = 1; i < len(args); i = i + 1) {
+    print("argument", i, "is", args[i]);
+}
+'''
+output = '''
+example.spn
+'''
+see = ["argc", "getenv"]
+
+[[function]]
+name = "time"
+summary = "Now, in seconds since 1970"
+returns = "Seconds since 1970-01-01 UTC (Unix time)."
+
+[[function.example]]
+code = '''
+int now = time();
+print(now > 1700000000, now == time_ms() / 1000);
+'''
+output = '''
+true true
+'''
+see = ["time_ms", "localtime", "difftime"]
+
+[[function]]
+name = "clock"
+summary = "Processor time used"
+description = "The processor time the program has used so far, for timing code. Divide by `CLOCKS_PER_SEC` for seconds."
+returns = "Processor time in millionths of a second."
+
+[[function.example]]
+code = '''
+int start = clock();
+int total = 0;
+for (int i = 0; i < 100000; i = i + 1) {
+    total = total + i;
+}
+float seconds = (float) (clock() - start) / CLOCKS_PER_SEC;
+print(seconds >= 0.0);
+'''
+output = '''
+true
+'''
+see = ["time", "time_ms"]
+
+[[function]]
+name = "difftime"
+summary = "Seconds between two times"
+params = [
+  ["end", "The later time, in Unix seconds."],
+  ["start", "The earlier time, in Unix seconds."],
+]
+returns = "`end - start` as a `float`."
+
+[[function.example]]
+code = '''
+print(difftime(100, 40));
+'''
+output = '''
+60.0
+'''
+see = ["time_diff", "time"]
+
+[[function]]
+name = "localtime"
+summary = "Unix seconds to a Tm in the local time zone"
+params = [["t", "A time in Unix seconds."]]
+returns = "A `Tm` with the date and time at `t` in the machine's time zone."
+
+[[function.example]]
+code = '''
+Tm now = localtime(time());
+print(now.tm_year + 1900 >= 2026, now.tm_mon >= 0 && now.tm_mon <= 11);
+'''
+output = '''
+true true
+'''
+see = ["mktime", "strftime", "rfc3339"]
+
+[[function]]
+name = "mktime"
+summary = "A Tm in the local time zone back to Unix seconds"
+description = '''
+The reverse of `localtime`. Fields out of range carry over, as in C, so day
+32 of January is the 1st of February: a simple way to add days.
+'''
+params = [["tm", "The date and time, in the machine's time zone."]]
+returns = "The time in Unix seconds."
+
+[[function.example]]
+title = "Day 32 of January"
+code = '''
+Tm t = localtime(time());
+t.tm_year = 126;
+t.tm_mon = 0;
+t.tm_mday = 32;
+t.tm_hour = 12;
+t.tm_min = 0;
+t.tm_sec = 0;
+print(strftime("%Y-%m-%d is a %A", localtime(mktime(t))));
+'''
+output = '''
+2026-02-01 is a Sunday
+'''
+see = ["localtime", "time_add"]
+
+[[function]]
+name = "strftime"
+summary = "A Tm as text"
+description = '''
+Formats a time with C's `strftime` codes: `%Y` year, `%m` month, `%d`
+day, `%H:%M:%S` time, `%A` weekday, `%B` month name, `%j` day of the year,
+`%%` a percent sign, and the rest of C's list.
+'''
+params = [
+  ["format", "The text, with `%` codes."],
+  ["tm", "The time."],
+]
+returns = "The formatted text."
+
+[[function.example]]
+code = '''
+Tm t = localtime(time());
+t.tm_year = 126;
+t.tm_mon = 11;
+t.tm_mday = 25;
+t.tm_hour = 9;
+t.tm_min = 5;
+t.tm_sec = 0;
+t.tm_isdst = -1;
+print(strftime("%d %B %Y, %H:%M (%A)", localtime(mktime(t))));
+'''
+output = '''
+25 December 2026, 09:05 (Friday)
+'''
+see = ["time_format", "localtime"]
