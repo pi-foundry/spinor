@@ -808,7 +808,15 @@ mod tests {
                             // "1.e+06"); Spine keeps them, as the C standard says.
                             let glibc_quirk =
                                 flags.contains('#') && "gG".contains(conv) && x == 999999.5;
-                            if ours != c && !glibc_quirk {
+                            // Apple's C library writes NaN without the sign
+                            // that `+` and ` ` ask for, and its `%a` writes
+                            // subnormals normalized (`0x1p-1074`) and cuts
+                            // hex digits without rounding. Spine writes them
+                            // as glibc does.
+                            let apple_quirk = cfg!(target_vendor = "apple")
+                                && ((x.is_nan() && (flags.contains('+') || flags.contains(' ')))
+                                    || "aA".contains(conv));
+                            if ours != c && !glibc_quirk && !apple_quirk {
                                 mismatches
                                     .push(format!("{spine} with {x:?}: spine {ours:?}, C {c:?}"));
                             }
