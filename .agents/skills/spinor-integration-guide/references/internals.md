@@ -14,7 +14,7 @@ each decision.
 | `src/timers.rs` | `Timers`: a min-heap of deadlines. | yes |
 | `src/chan.rs` | `ChanCore` (the channel state machine) and `Chan` (the shared handle). | core yes, `Chan` no |
 | `src/stack.rs` | `Stack` (mmap with a guard page) and `StackPool`. | no |
-| `src/arch/x86_64.rs` | `switch`, `trampoline`, `init_stack`: the only assembly. | no |
+| `src/arch/x86_64.rs`, `src/arch/aarch64.rs` | `switch`, `trampoline`, `init_stack`: the only assembly, one file per CPU. | no |
 | `src/sched.rs` | Workers, spins, parking, `run`, the public scheduling calls. | no |
 
 The pure parts have unit tests next to them. Integration tests are in
@@ -149,7 +149,7 @@ that looks for work fires due timers.
 
 ## Known gaps (good next steps)
 
-- ARM64 `switch` and `init_stack` (only x86-64 exists).
+- Windows and RISC-V `switch` and `init_stack` (x86-64 and ARM64 exist).
 - `select` over several channels.
 - Lock-free local run queues (each is a `Mutex` today).
 - Syscall handoff: a spin in a blocking OS call holds its worker.

@@ -116,7 +116,11 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             stack_size: 8 * 1024 * 1024,
-            stack_reserve: 64 * 1024,
+            // One call of a Spine function takes many Rust frames: about 40 KiB
+            // in a debug build, and a stdlib call inside it (`print`) goes
+            // deeper, more so on ARM64. 64 KiB was too little there; 128 KiB
+            // of an 8 MiB stack leaves room for all of it.
+            stack_reserve: 128 * 1024,
             workers: std::thread::available_parallelism().map_or(1, |n| n.get()),
             input: None,
             args: Vec::new(),

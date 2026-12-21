@@ -30,7 +30,7 @@ spinor = { git = "https://github.com/pi-foundry/spinor", branch = "wip" }
 
 Once released: `spinor = "0.1"`.
 
-Platform: **x86-64 Unix only** (tested on Linux). Other CPUs fail to compile with a
+Platform: **x86-64 and ARM64 on Unix** (Linux, macOS incl. Apple silicon). Other CPUs and Windows fail to compile with a
 clear message. Rust 1.88 or newer.
 
 <!-- ANCHOR: api -->
@@ -102,7 +102,7 @@ complete, compiled host program that uses every step is in
 
 6. **Stack depth.** Stacks do not grow. At each call in an interpreter (or
    each function prologue in generated code), check
-   `spinor::stack_remaining()` against a reserve (Spine uses 64 KiB of an
+   `spinor::stack_remaining()` against a reserve (Spine uses 128 KiB of an
    8 MiB stack) and raise a clean "stack overflow" error before the guard
    page is hit. Hitting the guard page kills the process with SIGSEGV.
 

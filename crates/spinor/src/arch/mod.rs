@@ -15,5 +15,13 @@ mod x86_64;
 #[cfg(target_arch = "x86_64")]
 pub(crate) use x86_64::{init_stack, switch};
 
-#[cfg(not(target_arch = "x86_64"))]
-compile_error!("spinor supports only x86-64 for now; ARM64 is the next step");
+#[cfg(target_arch = "aarch64")]
+mod aarch64;
+#[cfg(target_arch = "aarch64")]
+pub(crate) use aarch64::{init_stack, switch};
+
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+compile_error!("spinor supports x86-64 and ARM64 (AArch64) for now");
+
+#[cfg(windows)]
+compile_error!("spinor does not support Windows yet: see the Platforms section of the README");

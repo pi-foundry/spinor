@@ -1,7 +1,8 @@
 # Getting started
 
-spinor needs Rust 1.88 or newer and an x86-64 CPU on a Unix system (tested
-on Linux; see [Platforms](limits.md#platforms)). Its
+spinor needs Rust 1.88 or newer and an x86-64 or ARM64 CPU on a Unix
+system: Linux or macOS, Apple silicon included (see
+[Platforms](limits.md#platforms)). Its
 only dependency is `libc`.
 
 ```toml

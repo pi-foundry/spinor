@@ -17,7 +17,7 @@ reference host.
 | `recv(c, v)` | `Interp::builtin` | `Chan::recv`; stores into `v` and returns `true`, or returns `false` on `None` |
 | `close(c)` | `Interp::builtin` | `Chan::close`; `CloseError` becomes "close of closed channel" |
 | every `while` iteration | `Stmt::While` | `spinor::maybe_yield()` |
-| every function call | `Interp::call` | `spinor::maybe_yield()`, then a `stack_remaining()` check against a 64 KiB reserve: "stack overflow in a call to `f`" |
+| every function call | `Interp::call` | `spinor::maybe_yield()`, then a `stack_remaining()` check against a 128 KiB reserve: "stack overflow in a call to `f`" |
 | runtime error in any spin | `Interp::spin_body` | `panic::resume_unwind(Box::new(RuntimeError))`, downcast after `run_with` |
 | deadlock | `interp::run` | `spinor::RunError::Deadlock { blocked }` mapped to Spine's `RunError::Deadlock` (exit code 3) |
 | `print` | `Interp::builtin` | none: one `Arc<Mutex<dyn Write + Send>>` shared by all spins, locked for one line |
@@ -32,7 +32,7 @@ reference host.
 - **The interpreter is an `Arc`.** `Interp(Arc<Inner>)` holds the
   functions, struct layouts, output and settings. Each spin clones it.
 - **Large stacks, checked.** 8 MiB per spin costs nothing until used (the
-  OS backs touched pages only); the 64 KiB reserve leaves room for the
+  OS backs touched pages only); the 128 KiB reserve leaves room for the
   interpreter's own frames and for printing the error.
 - **All checking happens before running.** The type checker
   (`src/check.rs`) rejects programs that would fail in ways spinor cannot

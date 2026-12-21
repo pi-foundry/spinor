@@ -212,8 +212,8 @@ numbers as a rough guide, not a precise benchmark.
 
 ## Limits
 
-- **x86-64 and Unix only** for now. See [Platforms](#platforms) for why,
-  and for what a new platform needs.
+- **x86-64 and ARM64, on Unix** (Linux and macOS). See
+  [Platforms](#platforms) for the details and for what a new platform needs.
 - **Fixed-size stacks.** Go grows stacks by copying them. Rust cannot do
   that, because it has no record of where pointers into a stack live. Each
   spin gets a fixed reservation (256 KiB by default, 8 MiB in Spine), and
@@ -228,53 +228,59 @@ numbers as a rough guide, not a precise benchmark.
 
 ## Platforms
 
-spinor runs on x86-64 Linux. It was built and tested there. Intel Macs
-and the BSDs use the same calling convention and should work, but nobody
-has tested them yet. Everything else is refused at build time with a
-clear error.
+spinor runs on two CPU families, x86-64 and ARM64 (AArch64), on Unix
+systems:
 
-### Why only one platform
+| Platform | Rust target | How it is tested |
+| --- | --- | --- |
+| Linux, x86-64 | `x86_64-unknown-linux-gnu` | Developed here; CI on GitHub |
+| Linux, ARM64 (AWS Graviton, Raspberry Pi 4 and 5) | `aarch64-unknown-linux-gnu` | Every test passed under the QEMU emulator; CI on GitHub's ARM64 machines |
+| macOS, Apple silicon | `aarch64-apple-darwin` | spinor compiles for it here; CI on GitHub's M1 machines |
+| macOS, Intel | `x86_64-apple-darwin` | CI on GitHub's Intel machines |
+
+The BSDs use the same calling conventions and should work, untested.
+Other CPUs, and Windows, are refused at build time with a clear error.
+
+### What ties spinor to a platform
 
 Almost all of spinor is plain, portable Rust: the scheduler, the run
 queues, work stealing, channels, timers and the deadlock check. Only two
-small files depend on the machine.
+small parts depend on the machine.
 
-1. **The stack switch, in `src/arch/x86_64.rs`.** Moving a thread from one
-   spin to another means saving some CPU registers, changing the stack
-   pointer and restoring the registers of the other spin. That cannot be
-   written in Rust; it takes about 20 lines of assembly. Which registers
+1. **The stack switch, in `src/arch/`.** Moving a thread from one spin to
+   another means saving some CPU registers, changing the stack pointer
+   and restoring the registers of the other spin. That cannot be written
+   in Rust; it takes about 20 lines of assembly per CPU. Which registers
    must be saved, and how a stack must be aligned, are set by the CPU and
-   its calling convention (the "ABI"). The file follows the x86-64 System V
-   ABI, used by Linux, macOS and the BSDs. `src/arch/mod.rs` picks the file
-   for the target CPU, and stops the build on any other CPU.
+   its calling convention (the "ABI"). `x86_64.rs` follows the x86-64
+   System V ABI (six registers); `aarch64.rs` follows ARM's AAPCS64
+   (twenty: `x19`..`x30` and `d8`..`d15`, with the return address in
+   `x30` rather than on the stack). `src/arch/mod.rs` picks the file for
+   the target CPU.
 2. **Stack memory, in `src/stack.rs`.** Each spin's stack is reserved with
    the Unix call `mmap`, and its lowest page is made inaccessible with
    `mprotect`, so a stack overflow crashes cleanly instead of overwriting
    memory. These calls come from the `libc` crate, spinor's only
-   dependency. Windows has no `mmap`.
-
-So "one platform" really means one CPU family (x86-64) and one family of
-operating systems (Unix).
+   dependency. The page size comes from the system, so Apple silicon's
+   16 KiB pages work as Linux's 4 KiB ones do. Windows has no `mmap`.
 
 ### Adding a new platform
 
-ARM64 (Apple Silicon Macs, AWS Graviton, Raspberry Pi) is the most useful
-next step. RISC-V 64 would work the same way. For a new CPU:
+For a new CPU, such as RISC-V 64:
 
 - **Write `src/arch/<cpu>.rs`** with the same two functions. `switch`
   saves the callee-saved registers, stores the stack pointer, loads the
-  other one and restores its registers. On ARM64 that is `x19`..`x28`, the
-  frame pointer `x29`, the link register `x30`, and the low halves of
-  `v8`..`v15` (`d8`..`d15`). `init_stack` builds the first frame of a new
-  spin, so the first switch lands in a small trampoline that calls the
-  spin's entry function. ARM64 returns through `x30`, not through the
-  stack, so the trampoline address goes in the saved `x30` slot.
-- **Keep the stack aligned** as the ABI asks (16 bytes on both x86-64 and
-  ARM64) at the moment the trampoline calls the entry function.
+  other one and restores its registers. `init_stack` builds the first
+  frame of a new spin, so the first switch lands in a small trampoline
+  that calls the spin's entry function. `aarch64.rs` is the closer model
+  for a CPU that returns through a link register.
+- **Keep the stack aligned** as the ABI asks (16 bytes on x86-64, ARM64
+  and RISC-V) at the moment the trampoline calls the entry function.
 - **Add the file to `src/arch/mod.rs`** under its own `#[cfg(target_arch)]`.
 - **Test on real hardware or an emulator** (QEMU). The existing tests
   cover switching, channels, timers, work stealing and deep recursion, so
-  they exercise every path of the new file. Add the target to CI.
+  they exercise every path of the new file. Add the target to
+  `.github/workflows/ci.yml`.
 
 For Windows, the work is larger:
 

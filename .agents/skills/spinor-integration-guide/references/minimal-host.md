@@ -103,7 +103,7 @@ impl Host {
 fn run_program(workers: usize) -> Result<(), String> {
     let host = Host {
         out: Arc::new(Mutex::new(std::io::stdout())),
-        stack_reserve: 64 * 1024,
+        stack_reserve: 128 * 1024,
     };
     let config = spinor::Config::default()
         .stack_size(8 << 20)

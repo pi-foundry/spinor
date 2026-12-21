@@ -22,7 +22,7 @@
 //! .unwrap();
 //! ```
 //!
-//! Scope of this version: x86-64 only, cooperative scheduling (spins stop
+//! Scope of this version: x86-64 and ARM64 on Unix, cooperative scheduling (spins stop
 //! at [`yield_now`], [`sleep`], channel operations and [`maybe_yield`]),
 //! fixed-size stacks with a guard page, and channels without `select`.
 //! [`Config::workers`] sets the number of threads; `workers(1)` gives a
