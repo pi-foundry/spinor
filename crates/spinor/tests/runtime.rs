@@ -158,24 +158,32 @@ fn timers_due_together_run_in_deadline_order() {
 fn sleeping_spins_wake_in_deadline_order() {
     let out = log();
     let o = out.clone();
-    let started = Instant::now();
-    spinor::run(move || {
+    // When each spin went to sleep and when it woke.
+    let times = Arc::new(Mutex::new(Vec::new()));
+    let t = times.clone();
+    // One worker: timers that fall due together on a busy machine still run
+    // in deadline order (several workers could run them at the same time).
+    spinor::run_with(one(), move || {
         for ms in [30u64, 10, 20] {
-            let o = o.clone();
+            let (o, t) = (o.clone(), t.clone());
             spinor::spin(move || {
+                let start = Instant::now();
                 spinor::sleep(Duration::from_millis(ms));
+                let end = Instant::now();
+                assert!(end - start >= Duration::from_millis(ms));
                 push(&o, ms.to_string());
+                t.lock().unwrap().push((start, end));
             });
         }
     })
     .unwrap();
     assert_eq!(*out.lock().unwrap(), ["10", "20", "30"]);
-    let elapsed = started.elapsed();
-    assert!(elapsed >= Duration::from_millis(30), "{elapsed:?}");
-    assert!(
-        elapsed < Duration::from_millis(500),
-        "sleeps ran one after another: {elapsed:?}"
-    );
+    // The sleeps overlapped: every spin was asleep before the first woke.
+    // (A time limit on the whole run fails on busy CI machines.)
+    let times = times.lock().unwrap();
+    let last_start = times.iter().map(|t| t.0).max().unwrap();
+    let first_end = times.iter().map(|t| t.1).min().unwrap();
+    assert!(last_start < first_end, "the sleeps ran one after another");
 }
 
 #[test]
