@@ -174,6 +174,9 @@ fn type_vars(ty: Type) -> Type {
         Type::Optional(t) => Type::Optional(boxed(t)),
         Type::Dict(k, v) => Type::Dict(boxed(k), boxed(v)),
         Type::Tuple(items) => Type::Tuple(items.into_iter().map(type_vars).collect()),
+        Type::Func(params, ret) => {
+            Type::Func(params.into_iter().map(type_vars).collect(), ret.map(boxed))
+        }
         other => other,
     }
 }
@@ -357,6 +360,24 @@ impl Parser {
             Tok::Chan | Tok::List | Tok::Set => self.skip_type(k + 1),
             Tok::Dict => self.skip_type(self.skip_type(k + 1)?),
             Tok::Ident(name) if is_capitalized(name) => Some(k + 1),
+            // `func(int, string) bool`, `func()`
+            Tok::Func => {
+                if self.peek_at(k + 1) != &Tok::LParen {
+                    return None;
+                }
+                let mut k = k + 2;
+                if self.peek_at(k) != &Tok::RParen {
+                    k = self.skip_type(k)?;
+                    while self.peek_at(k) == &Tok::Comma {
+                        k = self.skip_type(k + 1)?;
+                    }
+                    if self.peek_at(k) != &Tok::RParen {
+                        return None;
+                    }
+                }
+                k += 1;
+                Some(self.skip_type(k).unwrap_or(k))
+            }
             Tok::LParen => {
                 let mut k = self.skip_type(k + 1)?;
                 let mut parts = 1;
@@ -409,6 +430,28 @@ impl Parser {
                 return Ok(Type::Dict(Box::new(key), Box::new(self.ty()?)));
             }
             Tok::Ident(name) if is_capitalized(&name) => Type::Struct(name),
+            Tok::Func => {
+                self.advance();
+                self.expect(Tok::LParen, "after `func` in a function type")?;
+                let mut params = Vec::new();
+                if !self.eat(&Tok::RParen) {
+                    loop {
+                        params.push(self.ty()?);
+                        if self.eat(&Tok::RParen) {
+                            break;
+                        }
+                        self.expect(Tok::Comma, "between parameter types")?;
+                    }
+                }
+                // A result type follows when a type starts here; a name
+                // (`func(int) f`) means there is none.
+                let ret = if self.skip_type(0).is_some() {
+                    Some(Box::new(self.ty()?))
+                } else {
+                    None
+                };
+                return Ok(Type::Func(params, ret));
+            }
             Tok::LParen => {
                 self.advance();
                 let mut items = vec![self.ty()?];
@@ -918,10 +961,65 @@ impl Parser {
                     zero: None,
                     pos,
                 };
+            } else if self.peek() == &Tok::LParen
+                && matches!(
+                    expr,
+                    Expr::Call(_)
+                        | Expr::Apply { .. }
+                        | Expr::Field { .. }
+                        | Expr::Index { .. }
+                        | Expr::Lambda(_)
+                )
+            {
+                // Calling a function value: `make_adder(2)(3)`,
+                // `handlers[i](req)`, `s.f(x)`.
+                let call = self.call(String::new(), pos)?;
+                expr = Expr::Apply {
+                    callee: Box::new(expr),
+                    args: call.args,
+                    pos,
+                };
             } else {
                 return Ok(expr);
             }
         }
+    }
+
+    /// `func (x int, y int) int { ... }`, after `func`.
+    fn lambda(&mut self, pos: Pos) -> PResult<Expr> {
+        self.expect(Tok::Func, "")?;
+        if !matches!(self.peek(), Tok::LParen) {
+            return Err(self.error(
+                "a function literal has no name: `func (x int) int { ... }`; named functions are declared at the top level"
+                    .into(),
+            ));
+        }
+        self.advance();
+        let mut params = Vec::new();
+        if !self.eat(&Tok::RParen) {
+            loop {
+                let name = self.name("for the parameter")?;
+                let ty = self.ty()?;
+                params.push(Param { name, ty });
+                if self.eat(&Tok::RParen) {
+                    break;
+                }
+                self.expect(Tok::Comma, "between parameters")?;
+            }
+        }
+        let ret = if self.peek() == &Tok::LBrace {
+            None
+        } else {
+            Some(self.ty()?)
+        };
+        let body = self.block()?;
+        Ok(Expr::Lambda(Box::new(Lambda {
+            params,
+            ret,
+            body: Arc::new(body),
+            captures: Vec::new(),
+            pos,
+        })))
     }
 
     /// A `$"..."` string: each hole's tokens are parsed as an expression.
@@ -1015,6 +1113,7 @@ impl Parser {
                 return Ok(Expr::List { items, pos });
             }
             Tok::LBrace => return self.set_or_dict(pos),
+            Tok::Func => return self.lambda(pos),
             _ => return Err(self.error("expected an expression".into())),
         };
         self.advance();

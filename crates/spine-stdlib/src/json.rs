@@ -72,6 +72,7 @@ pub(crate) fn to_json(v: &Value) -> std::result::Result<Json, String> {
             Json::Object(map)
         }
         Value::Chan(_) => return Err("a channel has no JSON form".into()),
+        Value::Func(_) => return Err("a function has no JSON form".into()),
         Value::Handle(h) => return Err(format!("a {} has no JSON form", h.kind)),
         Value::Caught(_) => return Err("this value has no JSON form".into()),
     })

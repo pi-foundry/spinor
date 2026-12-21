@@ -1,0 +1,80 @@
+// Function values and closures.
+//
+// A `func` literal copies the outer variables it uses when it is made,
+// and can only read them. Nothing is shared, so closures can go to spins
+// and through channels as safely as numbers.
+
+struct Person {
+    string name;
+    int age;
+}
+
+func square(x int) int {
+    return x * x;
+}
+
+// A function that returns a function: the result remembers `n`.
+func make_adder(n int) func(int) int {
+    return func (x int) int { return x + n; };
+}
+
+// A function that takes functions.
+func compose(f func(int) int, g func(int) int) func(int) int {
+    return func (x int) int { return g(f(x)); };
+}
+
+// A worker spin runs whatever jobs arrive on its channel.
+func worker(jobs chan func() string, results chan string) {
+    for (func() string job in jobs) {
+        results <- job();
+    }
+    close(results);
+    return;
+}
+
+func main() {
+    int k = 3;
+    func(int) int times = func (x int) int { return x * k; };
+    k = 100;                                   // the closure keeps its copy: 3
+    print("times(5) =", times(5));
+
+    func(int) int add2 = make_adder(2);
+    func(int) int square_then_add2 = compose(square, add2);
+    print("square, then add 2:", square_then_add2(7));
+    print("adders made on the spot:", make_adder(10)(5));
+
+    list int xs = [5, 3, 8, 1, 9, 2];
+    int limit = 4;
+    print("map:   ", map(xs, func (x int) int { return x * 10; }));
+    print("filter:", filter(xs, func (x int) bool { return x > limit; }));
+    print("reduce:", reduce(xs, 0, func (acc int, x int) int { return acc + x; }));
+    print("any > 8:", any(xs, func (x int) bool { return x > 8; }),
+          "all > 0:", all(xs, func (x int) bool { return x > 0; }));
+
+    list Person people = [Person{name: "luis", age: 41}, Person{name: "ana", age: 30},
+                          Person{name: "eva", age: 30}, Person{name: "tom", age: 25}];
+    sort_by(people, func (a Person, b Person) bool { return a.age < b.age; });
+    print("by age:", map(people, func (p Person) string { return $"{p.name} {p.age}"; }));
+
+    // A dict of operations, picked by name.
+    dict string func(int, int) int ops = {
+        "add": func (a int, b int) int { return a + b; },
+        "mul": func (a int, b int) int { return a * b; },
+    };
+    for (string name in keys(ops)) {
+        print(name, ops[name](6, 7));
+    }
+
+    // Jobs sent to a spin through a channel.
+    chan func() string jobs = chan(3);
+    chan string results = chan(3);
+    spin worker(jobs, results);
+    for (int i = 1; i <= 3; i = i + 1) {
+        jobs <- func () string { return $"job {i} done"; };
+    }
+    close(jobs);
+    for (string r in results) {
+        print(r);
+    }
+    return;
+}

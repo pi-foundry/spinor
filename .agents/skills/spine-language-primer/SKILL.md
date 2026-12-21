@@ -16,7 +16,7 @@ goroutine). Spins talk over channels.
 
 It is deliberately small. If a feature is not on this page, Spine does not
 have it. Do not invent fixed C arrays, `switch`, `++`, `select`, pointers,
-imports, generics, methods or closures.
+imports, generics or methods.
 
 ## Run a program
 
@@ -78,9 +78,9 @@ parameters, fields) must start with a lowercase letter or `_`.
 
 **Types.** `int` (64-bit signed), `float` (64-bit), `char` (one Unicode
 character), `bool`, `string`, `chan T` (any `T`, including structs and
-`chan chan int`), structs, tuples such as `(int, string)`, and the
-collections `list T`, `dict K V` and `set T` (nest them freely:
-`dict string list int`).
+`chan chan int`), structs, tuples such as `(int, string)`, function types
+such as `func(int, string) bool`, and the collections `list T`, `dict K V`
+and `set T` (nest them freely: `dict string list int`).
 
 **Numbers, as in C.** An `int` turns into a `float`, and a `char` into an
 `int`, wherever C would convert them on its own: `float f = 3;`,
@@ -113,6 +113,31 @@ function has a result type, a bare `return;` when it has none). An
 `if` with an `else` counts when both sides return. A `while (true)` or
 `for (;;)` loop counts as an ending, unless a `break` leaves it. A function may be called before its definition.
 Recursion is fine.
+
+**Function values and closures.** A function type is written
+`func(int, string) bool` (`func()` for no parameters and no result). A
+`func` literal makes one, Go-style; naming a function makes one too.
+
+```c
+int k = 3;
+func(int) int times = func (x int) int { return x * k; };
+func(int) int sq = square;                  // a named function as a value
+print(times(5), sq(4));                     // 15 16
+print(make_adder(2)(40), ops["neg"](5));    // calls of any function value
+list int big = filter(xs, func (x int) bool { return x > k; });
+spin worker(func () string { return "job"; }, out);
+```
+
+- A literal **copies** the outer variables it uses when it is made, and can
+  only **read** those copies: `k = 4;` inside it is a compile error. Later
+  changes outside do not reach it. Declare a variable of its own to change.
+- So closures share nothing: passing one to a spin or sending it on a
+  `chan func() string` is safe. Channels stay the one thing spins share.
+- A literal's body follows the function rules: `return` on every path,
+  no `break` out of it. It has no name, so it cannot call itself.
+- No zero value (like a channel): `func(int) int f;` needs a value. No
+  `==`, no JSON form, not a dict key. Stdlib functions are not values:
+  wrap them, `func (x float) float { return sqrt(x); }`.
 
 **Tuples.** Two or more values together: `(int, string) t = (1, "a");`.
 Read or set a part with `t.0`, `t.1` (also nested: `n.0.1`). A function
@@ -338,8 +363,10 @@ A failing function throws `Error { string area; string msg; }`.
   a list variable in place (pass the variable, a field or an element);
   `index_of count slice(xs, start, end) sum min max range(start, end)`,
   `get(d, key, default) keys values items` (key order), and
-  `set_union set_inter set_diff` return new values. No `map`/`filter`:
-  use loops.
+  `set_union set_inter set_diff` return new values. With function values:
+  `map(xs, f) filter(xs, keep) reduce(xs, init, f) any(xs, test)
+  all(xs, test)` return new values, and `sort_by(xs, less)` sorts in place
+  (stable) with `less(a, b)`.
 - **Sync:** `WaitGroup wg = wg_new(); wg_add(wg, 1); wg_done(wg);
   wg_wait(wg);` and `Mutex m = mutex_new(); lock(m); unlock(m);`, as in Go.
   Copies share the same group or lock, so pass them to spins.

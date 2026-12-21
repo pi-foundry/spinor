@@ -41,7 +41,7 @@ func generate(out chan int) {
 
 // Copy what arrives on `source` to `out`, dropping the multiples of
 // `prime`; close `out` when `source` closes.
-func filter(source chan int, out chan int, prime int) {
+func drop_multiples(source chan int, out chan int, prime int) {
     int n = 0;
     while (recv(source, n)) {
         if (n % prime != 0) {
@@ -60,7 +60,7 @@ func main() {
     while (recv(numbers, prime)) {     // the first number out is always prime
         primes = append(primes, prime);
         chan int next = chan(0);
-        spin filter(numbers, next, prime);
+        spin drop_multiples(numbers, next, prime);
         numbers = next;
     }
     print($"the {len(primes)} primes up to {LIMIT}, from a chain of {len(primes)} filter spins:");

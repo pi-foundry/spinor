@@ -3,6 +3,26 @@ intro = '''
 These are part of the language rather than the library: the checker knows
 each of them, and some take any type. `Error` is the struct that every
 failing function throws.
+
+## Function values
+
+A function type is written `func(int, string) bool`, or `func()` for one
+with no parameters and no result. A `func` literal makes a function value,
+and so does the name of a function:
+
+```c
+int k = 3;
+func(int) int times = func (x int) int { return x * k; };
+func(int) int sq = square;      // a named function as a value
+print(times(5), sq(4));
+```
+
+A literal copies the outer variables it uses when it is made, and can only
+read those copies, so a function value shares nothing and can go to a spin
+or through a channel safely. A function value has no zero value, cannot be
+compared with `==`, and has no JSON form. Library functions are not
+values: wrap one in a literal. `map`, `filter`, `reduce`, `sort_by`, `any`
+and `all` in [Collections](collections.md) take function values.
 '''
 
 [[type]]

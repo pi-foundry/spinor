@@ -1,0 +1,13 @@
+times(5) = 15
+square, then add 2: 51
+adders made on the spot: 15
+map:    [50, 30, 80, 10, 90, 20]
+filter: [5, 8, 9]
+reduce: 28
+any > 8: true all > 0: true
+by age: ["tom 25", "ana 30", "eva 30", "luis 41"]
+add 13
+mul 42
+job 1 done
+job 2 done
+job 3 done

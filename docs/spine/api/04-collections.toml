@@ -1,8 +1,10 @@
 title = "Collections"
 intro = '''
 Picked from Python, on top of the built-ins `len`, `append`, `has` and
-`delete`. `insert`, `pop`, `sort` and `reverse` change a list variable (or
-a field or element) in place; the rest return new values. Dicts and sets
+`delete`. `insert`, `pop`, `sort`, `sort_by` and `reverse` change a list
+variable (or a field or element) in place; the rest return new values.
+`map`, `filter`, `reduce`, `sort_by`, `any` and `all` take a function
+value, usually a `func` literal (see [Built-ins](builtins.md)). Dicts and sets
 keep their keys in sorted order. Functions that need an element throw an
 `Error` with area `"list"` on an empty list.
 '''
@@ -354,3 +356,152 @@ output = '''
 {1}
 '''
 see = ["set_union", "set_inter"]
+
+[[function]]
+name = "map"
+summary = "Apply a function to each element"
+description = "Calls `f` on each element, in order, and collects the results. The result's element type is `f`'s result type, so `map` can turn ints into strings."
+params = [
+  ["xs", "The list."],
+  ["f", "A function of one element, usually a `func` literal."],
+]
+returns = "A new list of the results."
+errors = "Whatever `f` throws goes on to the caller unchanged."
+
+[[function.example]]
+code = '''
+list int xs = [5, 3, 8];
+print(map(xs, func (x int) int { return x * 10; }));
+print(map(xs, func (x int) string { return sprintf("#%d", x); }));
+'''
+output = '''
+[50, 30, 80]
+["#5", "#3", "#8"]
+'''
+see = ["filter", "reduce"]
+
+[[function]]
+name = "filter"
+summary = "The elements a test keeps"
+description = "Calls `keep` on each element and keeps those for which it gives `true`, in order."
+params = [
+  ["xs", "The list."],
+  ["keep", "A function of one element that gives `true` to keep it."],
+]
+returns = "A new list."
+errors = "Whatever `keep` throws goes on to the caller unchanged."
+
+[[function.example]]
+title = "Using a variable from outside the literal"
+code = '''
+int limit = 4;
+print(filter([5, 3, 8, 1], func (x int) bool { return x > limit; }));
+'''
+output = '''
+[5, 8]
+'''
+see = ["map", "any"]
+
+[[function]]
+name = "reduce"
+summary = "Fold a list into one value"
+description = "Starts from `init` and calls `f(acc, x)` for each element in order, passing the result on as `acc`: `f(f(init, xs[0]), xs[1])` and so on."
+params = [
+  ["xs", "The list."],
+  ["init", "The starting value; it is the result for an empty list."],
+  ["f", "A function of the value so far and the next element."],
+]
+returns = "The last value of `acc`."
+errors = "Whatever `f` throws goes on to the caller unchanged."
+
+[[function.example]]
+code = '''
+list int xs = [5, 3, 8, 1];
+print(reduce(xs, 0, func (acc int, x int) int { return acc + x; }));
+print(reduce(["a", "b", "c"], "", func (acc string, s string) string { return s + acc; }));
+'''
+output = '''
+17
+cba
+'''
+see = ["map", "sum"]
+
+[[function]]
+name = "sort_by"
+summary = "Sort a list in place with a comparison function"
+description = '''
+Sorts by `less(a, b)`, which says whether `a` comes before `b`. The sort is
+stable: elements that are equal by `less` keep their order, so sorting by
+one field after another works.
+'''
+params = [
+  ["xs", "A list variable, field or element; it changes."],
+  ["less", "A function of two elements that gives `true` when the first comes first."],
+]
+returns = "Nothing."
+errors = "Whatever `less` throws goes on to the caller unchanged, and the list is left as it was."
+
+[[function.example]]
+title = "Sorting structs by a field"
+code = '''
+struct Person {
+    string name;
+    int age;
+}
+
+func main() {
+    list Person people = [Person{name: "luis", age: 41}, Person{name: "ana", age: 30},
+                          Person{name: "eva", age: 30}];
+    sort_by(people, func (a Person, b Person) bool { return a.age < b.age; });
+    for (Person p in people) {
+        print(p.name, p.age);
+    }
+    return;
+}
+'''
+output = '''
+ana 30
+eva 30
+luis 41
+'''
+see = ["sort", "reverse"]
+
+[[function]]
+name = "any"
+summary = "Whether a test holds for some element"
+description = "Stops at the first element for which `test` gives `true`."
+params = [
+  ["xs", "The list."],
+  ["test", "A function of one element."],
+]
+returns = "`true` if `test` gives `true` for at least one element; `false` for an empty list."
+errors = "Whatever `test` throws goes on to the caller unchanged."
+
+[[function.example]]
+code = '''
+print(any([5, 3, 8], func (x int) bool { return x > 7; }));
+'''
+output = '''
+true
+'''
+see = ["all", "filter", "has"]
+
+[[function]]
+name = "all"
+summary = "Whether a test holds for every element"
+description = "Stops at the first element for which `test` gives `false`."
+params = [
+  ["xs", "The list."],
+  ["test", "A function of one element."],
+]
+returns = "`true` if `test` gives `true` for every element; `true` for an empty list."
+errors = "Whatever `test` throws goes on to the caller unchanged."
+
+[[function.example]]
+code = '''
+print(all(["ana", "eva"], func (s string) bool { return strlen(s) == 3; }));
+'''
+output = '''
+true
+'''
+see = ["any"]

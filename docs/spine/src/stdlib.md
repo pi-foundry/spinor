@@ -115,10 +115,10 @@ the `TZ` setting as C programs do.
 ## Collections
 
 Picked from Python, on top of the language's `len`, `append`, `has` and
-`delete`. Spine has no function values, so there is no `map` or `filter`:
-loops do that job, and `sort` takes the place of C's `qsort`. `insert`,
-`pop`, `sort` and `reverse` change a list variable (or a field or element)
-in place, as `delete` does; the rest return new values.
+`delete`. `sort` takes the place of C's `qsort`. `insert`, `pop`, `sort`,
+`sort_by` and `reverse` change a list variable (or a field or element) in
+place, as `delete` does; the rest return new values. The last six take a
+function value, usually a `func` literal.
 
 | Function | Result |
 | --- | --- |
@@ -132,6 +132,10 @@ in place, as `delete` does; the rest return new values.
 | `get(d, key, default)` | The value for `key`, or `default`. |
 | `keys(d)`, `values(d)`, `items(d)` | A dict's keys, values or `(key, value)` pairs, in key order. |
 | `set_union(a, b)`, `set_inter(a, b)`, `set_diff(a, b)` | Elements in either set, in both, or in `a` but not `b`. |
+| `map(xs, f)`, `filter(xs, keep)` | `f` applied to each element; the elements for which `keep` gives `true`. |
+| `reduce(xs, init, f)` | Folds the list: `f(f(init, xs[0]), xs[1])` and so on. |
+| `any(xs, test)`, `all(xs, test)` | Whether `test` gives `true` for some element, or for every one. |
+| `sort_by(xs, less)` | Sorts in place by `less(a, b)` (is `a` before `b`?); stable, so equal elements keep their order. |
 
 ```c
 {{#include ../../../examples/helpers.spn}}

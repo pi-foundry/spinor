@@ -51,7 +51,7 @@
     "base64_decode", "base64_encode_bytes", "base64_decode_bytes", "md5",
     "sha256",
     "mean", "median", "variance", "stddev", "percentile", "gcd", "lcm",
-    "run", "system"
+    "run", "system", "map", "filter", "reduce", "sort_by", "any", "all"
   ],
   "operators": ["<-", "...", "==", "!=", "<=", ">=", "&&", "||", "<<", ">>", "+", "-", "*", "/", "%", "<", ">", "=", "!", "&", "|", "^", "~", "?"]
 }

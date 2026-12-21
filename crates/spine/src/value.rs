@@ -39,6 +39,18 @@ impl Handle {
     }
 }
 
+/// A function value: a named function, or a `func` literal with the
+/// values it copied when it was made.
+#[derive(Debug)]
+pub enum Func {
+    Named(String),
+    Closure {
+        params: Vec<String>,
+        body: Arc<Vec<crate::ast::Stmt>>,
+        captured: Vec<(String, Value)>,
+    },
+}
+
 #[derive(Clone)]
 pub enum Value {
     Int(i64),
@@ -55,6 +67,8 @@ pub enum Value {
     Dict(Arc<BTreeMap<Key, Value>>),
     Set(Arc<BTreeSet<Key>>),
     Handle(Handle),
+    /// A function value. Copies share it; nothing inside it changes.
+    Func(Arc<Func>),
     Nil,
     /// The value being handled by a `catch`, kept so `throw;` can throw it
     /// again. Never visible to a program.
@@ -76,6 +90,7 @@ impl Value {
             Value::Dict(_) => "dict".into(),
             Value::Set(_) => "set".into(),
             Value::Handle(h) => h.kind.to_string(),
+            Value::Func(_) => "func".into(),
             Value::Nil => "nil".into(),
             Value::Caught(_) => "caught exception".into(),
         }
@@ -176,6 +191,10 @@ impl fmt::Display for Value {
             }
             Value::Nil => f.write_str("nil"),
             Value::Handle(h) => write!(f, "<{}>", h.kind),
+            Value::Func(func) => match &**func {
+                Func::Named(name) => write!(f, "<func {name}>"),
+                Func::Closure { .. } => f.write_str("<func>"),
+            },
             Value::Caught(_) => f.write_str("<caught exception>"),
             Value::Tuple(values) => {
                 f.write_str("(")?;

@@ -17,7 +17,7 @@ use crate::ast::*;
 use crate::input::Input;
 use crate::lexer::Pos;
 use crate::native::{Ctx, ExitRequest, Library, Native, NativeConst, State};
-use crate::value::{Key, StructInfo, Value};
+use crate::value::{Func, Key, StructInfo, Value};
 
 /// An error while running, or a thrown value on its way to a `catch`.
 /// If nothing catches it, it stops the whole program, like a Go panic.
@@ -257,6 +257,8 @@ impl Interp {
                 args: &self.0.args,
                 state: &self.0.state,
                 ret: Some(&k.ty),
+                caller: None,
+                pending: None,
             };
             scope.insert(k.name.clone(), (k.init)(&mut ctx));
         }
@@ -313,8 +315,9 @@ impl Interp {
             Type::List(_) => Value::List(Arc::default()),
             Type::Dict(..) => Value::Dict(Arc::default()),
             Type::Set(_) => Value::Set(Arc::default()),
-            // Only in stdlib signatures, never a variable's type.
-            Type::Var(_) | Type::Any => Value::Nil,
+            // Only in stdlib signatures, never a variable's type; a
+            // function variable always has a value.
+            Type::Var(_) | Type::Any | Type::Func(..) => Value::Nil,
             // A handle has no zero value; the checker never asks for one.
             Type::Struct(name) if !self.0.structs.contains_key(name) => Value::Nil,
             Type::Struct(name) => {
@@ -375,6 +378,39 @@ impl Interp {
         }
     }
 
+    /// Call a function value: a named function, or a `func` literal with
+    /// the values it copied.
+    pub(crate) fn call_value(
+        &self,
+        f: &Value,
+        args: Vec<Value>,
+        pos: Pos,
+    ) -> Result<Value, RuntimeError> {
+        let Value::Func(func) = f else {
+            return err(pos, format!("cannot call {}", f.type_name()));
+        };
+        match &**func {
+            Func::Named(name) => self.call(name, args, pos),
+            Func::Closure {
+                params,
+                body,
+                captured,
+            } => {
+                spinor::maybe_yield();
+                if spinor::stack_remaining().is_some_and(|left| left < self.0.stack_reserve) {
+                    return err(pos, "stack overflow in a call of a func literal");
+                }
+                let outer: Scope = captured.iter().cloned().collect();
+                let scope: Scope = params.iter().cloned().zip(args).collect();
+                let mut scopes = vec![outer, scope];
+                match self.stmts(body, &mut scopes)? {
+                    Flow::Return(v) => Ok(v),
+                    Flow::Normal | Flow::Break | Flow::Continue => Ok(Value::Bool(false)),
+                }
+            }
+        }
+    }
+
     /// Run a stdlib function; also give back what it stored for its `&`
     /// arguments.
     /// The arguments of a stdlib call. A fixed `&` parameter's variable is
@@ -417,6 +453,7 @@ impl Interp {
         pos: Pos,
         ret: Option<&Type>,
     ) -> (Result<Value, RuntimeError>, Vec<Option<Value>>) {
+        let caller = |f: &Value, args: Vec<Value>| self.call_value(f, args, pos);
         let mut ctx = Ctx {
             out: &self.0.out,
             input: &self.0.input,
@@ -425,13 +462,18 @@ impl Interp {
             args: &self.0.args,
             state: &self.0.state,
             ret,
+            caller: Some(&caller),
+            pending: None,
         };
         // A panic in a Rust function becomes an Error the program can
         // catch, instead of ending the run. `exit` and `abort` go on up.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             (native.func)(&mut ctx, args)
         }));
+        let pending = ctx.pending.take();
         let value = match result {
+            // What a function value threw goes on as it was thrown.
+            Ok(Err(_)) if pending.is_some() => Err(pending.expect("checked")),
             Ok(result) => result.map_err(|e| self.error(&e.area, e.msg, pos)),
             Err(payload) if payload.is::<ExitRequest>() => std::panic::resume_unwind(payload),
             Err(payload) => {
@@ -789,7 +831,15 @@ impl Interp {
                 // Like Go's `go`, the arguments are evaluated (copied) by the parent.
                 let args = self.args(&call.args, scopes)?;
                 let (me, name, pos) = (self.clone(), call.name.clone(), call.pos);
-                if self.0.functions.contains_key(&name) {
+                // `spin f(x)` with `f` a variable holding a function.
+                if let Some(f @ Value::Func(_)) = scopes.iter().rev().find_map(|s| s.get(&name)) {
+                    let f = f.clone();
+                    spinor::spin(move || {
+                        if let Err(e) = me.call_value(&f, args, pos) {
+                            panic::resume_unwind(Box::new(e));
+                        }
+                    });
+                } else if self.0.functions.contains_key(&name) {
                     spinor::spin(move || me.spin_body(&name, args, pos));
                 } else {
                     // A built-in: evaluate it in its own spin with the copied
@@ -981,8 +1031,31 @@ impl Interp {
                 .or_else(|| self.0.globals.get().and_then(|g| g.get(name)))
             {
                 Some(v) => Ok(v.clone()),
+                // A named function used as a value.
+                None if self.0.functions.contains_key(name) => {
+                    Ok(Value::Func(Arc::new(Func::Named(name.clone()))))
+                }
                 None => err(*pos, format!("undeclared variable `{name}`")),
             },
+            Expr::Lambda(l) => {
+                let mut captured = Vec::with_capacity(l.captures.len());
+                for name in &l.captures {
+                    let Some(v) = scopes.iter().rev().find_map(|s| s.get(name)) else {
+                        return err(l.pos, format!("undeclared variable `{name}`"));
+                    };
+                    captured.push((name.clone(), v.clone()));
+                }
+                Ok(Value::Func(Arc::new(Func::Closure {
+                    params: l.params.iter().map(|p| p.name.clone()).collect(),
+                    body: Arc::clone(&l.body),
+                    captured,
+                })))
+            }
+            Expr::Apply { callee, args, pos } => {
+                let f = self.expr(callee, scopes)?;
+                let args = self.args(args, scopes)?;
+                self.call_value(&f, args, *pos)
+            }
             Expr::Call(call) => {
                 if let Some(v) = self.builtin(call, scopes)? {
                     return Ok(v);

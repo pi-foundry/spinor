@@ -1,8 +1,9 @@
 //! Python's list, dict and set helpers, on top of the language's `len`,
-//! `append`, `has` and `delete`. Spine has no function values, so there is
-//! no `map` or `filter`: loops do that job, and `sort` replaces C's
-//! `qsort`. `insert`, `pop`, `sort` and `reverse` change a list variable in
-//! place, as `delete` does; the rest return new values.
+//! `append`, `has` and `delete`, and the functions that take a function
+//! value (`map`, `filter`, `reduce`, `sort_by`, `any`, `all`). `sort`
+//! replaces C's `qsort`. `insert`, `pop`, `sort`, `sort_by` and `reverse`
+//! change a list variable in place, as `delete` does; the rest return new
+//! values.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -302,6 +303,105 @@ fn sum_check(args: &[ArgInfo]) -> std::result::Result<(), String> {
     }
 }
 
+// Functions that take a function value.
+
+fn bool_of(v: Value) -> bool {
+    match v {
+        Value::Bool(b) => b,
+        other => unreachable!("expected a bool, got a {}", other.type_name()),
+    }
+}
+
+fn map(ctx: &mut Ctx, args: Vec<Value>) -> Result {
+    let mut out = Vec::with_capacity(list_ref(&args[0]).len());
+    for x in list_ref(&args[0]) {
+        out.push(ctx.call(&args[1], vec![x.clone()])?);
+    }
+    Ok(Value::List(Arc::new(out)))
+}
+
+fn filter(ctx: &mut Ctx, args: Vec<Value>) -> Result {
+    let mut out = Vec::new();
+    for x in list_ref(&args[0]) {
+        if bool_of(ctx.call(&args[1], vec![x.clone()])?) {
+            out.push(x.clone());
+        }
+    }
+    Ok(Value::List(Arc::new(out)))
+}
+
+fn reduce(ctx: &mut Ctx, args: Vec<Value>) -> Result {
+    let mut acc = args[1].clone();
+    for x in list_ref(&args[0]) {
+        acc = ctx.call(&args[2], vec![acc, x.clone()])?;
+    }
+    Ok(acc)
+}
+
+fn any(ctx: &mut Ctx, args: Vec<Value>) -> Result {
+    for x in list_ref(&args[0]) {
+        if bool_of(ctx.call(&args[1], vec![x.clone()])?) {
+            return Ok(Value::Bool(true));
+        }
+    }
+    Ok(Value::Bool(false))
+}
+
+fn all(ctx: &mut Ctx, args: Vec<Value>) -> Result {
+    for x in list_ref(&args[0]) {
+        if !bool_of(ctx.call(&args[1], vec![x.clone()])?) {
+            return Ok(Value::Bool(false));
+        }
+    }
+    Ok(Value::Bool(true))
+}
+
+/// A stable merge sort that asks the program's `less` function, which may
+/// throw: Rust's own sort cannot stop part way.
+fn merge_sort(
+    ctx: &mut Ctx,
+    less: &Value,
+    xs: Vec<Value>,
+) -> std::result::Result<Vec<Value>, NativeError> {
+    if xs.len() <= 1 {
+        return Ok(xs);
+    }
+    let mut left = xs;
+    let right = left.split_off(left.len() / 2);
+    let left = merge_sort(ctx, less, left)?;
+    let right = merge_sort(ctx, less, right)?;
+    let mut out = Vec::with_capacity(left.len() + right.len());
+    let (mut l, mut r) = (left.into_iter().peekable(), right.into_iter().peekable());
+    while let (Some(a), Some(b)) = (l.peek(), r.peek()) {
+        // Take from the right only when it is strictly less: stable.
+        if bool_of(ctx.call(less, vec![b.clone(), a.clone()])?) {
+            out.push(r.next().expect("peeked"));
+        } else {
+            out.push(l.next().expect("peeked"));
+        }
+    }
+    out.extend(l);
+    out.extend(r);
+    Ok(out)
+}
+
+fn sort_by(ctx: &mut Ctx, args: Vec<Value>) -> Result {
+    let mut args = args.into_iter();
+    let xs = list(args.next().expect("two arguments"));
+    let less = args.next().expect("two arguments");
+    match merge_sort(ctx, &less, xs.to_vec()) {
+        Ok(sorted) => {
+            ctx.store(0, Value::List(Arc::new(sorted)));
+            Ok(Value::Nil)
+        }
+        Err(e) => {
+            // The list was moved out of its variable: put it back as it was.
+            ctx.store(0, Value::List(xs));
+            Err(e)
+        }
+    }
+}
+
 pub fn add(lib: &mut Library) {
     lib.func("insert(xs &list T, i int, x T)", insert)
         .func("pop(xs &list T) T", pop)
@@ -320,5 +420,11 @@ pub fn add(lib: &mut Library) {
         .func("range(start int, end int) list int", range)
         .func("set_union(a set T, b set T) set T", set_union)
         .func("set_inter(a set T, b set T) set T", set_inter)
-        .func("set_diff(a set T, b set T) set T", set_diff);
+        .func("set_diff(a set T, b set T) set T", set_diff)
+        .func("map(xs list T, f func(T) U) list U", map)
+        .func("filter(xs list T, keep func(T) bool) list T", filter)
+        .func("reduce(xs list T, init U, f func(U, T) U) U", reduce)
+        .func("sort_by(xs &list T, less func(T, T) bool)", sort_by)
+        .func("any(xs list T, test func(T) bool) bool", any)
+        .func("all(xs list T, test func(T) bool) bool", all);
 }

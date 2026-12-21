@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::ast::{Program, Type};
 use crate::input::Input;
-use crate::interp::Output;
+use crate::interp::{Output, RuntimeError};
 use crate::value::{StructInfo, Value};
 
 /// A failure in a stdlib function. The program sees it as a thrown
@@ -56,7 +56,14 @@ pub struct Ctx<'a> {
     pub(crate) args: &'a [String],
     pub(crate) state: &'a State,
     pub(crate) ret: Option<&'a Type>,
+    /// Runs a Spine function value, for stdlib functions such as `map`.
+    pub(crate) caller: Option<&'a Caller<'a>>,
+    /// What a function value threw inside `call`, passed on unchanged.
+    pub(crate) pending: Option<RuntimeError>,
 }
+
+/// Runs a Spine function value with its arguments.
+pub(crate) type Caller<'a> = dyn Fn(&Value, Vec<Value>) -> Result<Value, RuntimeError> + 'a;
 
 /// Per-run state of stdlib functions, one value per Rust type.
 pub(crate) type State = Mutex<HashMap<TypeId, Box<dyn Any + Send>>>;
@@ -65,6 +72,31 @@ pub(crate) type State = Mutex<HashMap<TypeId, Box<dyn Any + Send>>>;
 pub(crate) struct ExitRequest(pub(crate) i32);
 
 impl Ctx<'_> {
+    /// Call a function value (a `func(...)` argument) with `args`. What
+    /// the Spine code throws goes on to the program unchanged when this
+    /// stdlib function returns the error it gets.
+    pub fn call(&mut self, func: &Value, args: Vec<Value>) -> Result<Value, NativeError> {
+        let Some(caller) = self.caller else {
+            return Err(NativeError::new(
+                "native",
+                "function values cannot be called here",
+            ));
+        };
+        match caller(func, args) {
+            Ok(v) => Ok(v),
+            Err(e) => {
+                let (area, msg) = match e.thrown.as_ref().map(|t| &t.value) {
+                    Some(Value::Struct(_, fields)) if fields.len() == 2 => {
+                        (fields[0].to_string(), fields[1].to_string())
+                    }
+                    _ => ("native".to_string(), e.msg.clone()),
+                };
+                self.pending = Some(e);
+                Err(NativeError { area, msg })
+            }
+        }
+    }
+
     /// Where `print` writes (standard output, or a test's buffer).
     pub fn out(&self) -> &Output {
         self.out
@@ -157,7 +189,7 @@ impl Ctx<'_> {
                 let fields = types.iter().map(|t| self.zero(t)).collect::<Option<_>>()?;
                 Value::Struct(Arc::clone(info), fields)
             }
-            Type::Chan(_) | Type::Var(_) | Type::Any => return None,
+            Type::Chan(_) | Type::Var(_) | Type::Any | Type::Func(..) => return None,
         })
     }
 }

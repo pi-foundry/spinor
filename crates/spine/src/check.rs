@@ -9,8 +9,10 @@
 //! It also records each receive's element type in the tree, so the
 //! interpreter can give the zero value when a channel is closed.
 
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
+use std::sync::Arc;
 
 use crate::ast::*;
 use crate::lexer::Pos;
@@ -71,6 +73,7 @@ pub fn check(program: &mut Program, lib: &Library) -> Result<(), Vec<CheckError>
         errors: Vec::new(),
         loops: 0,
         catches: 0,
+        lambdas: RefCell::new(Vec::new()),
     };
     // The built-in `Error` struct, thrown by runtime errors and the stdlib.
     if let Some(s) = program.structs.iter().find(|s| s.name == "Error") {
@@ -158,6 +161,11 @@ struct Checker {
     loops: usize,
     /// How many catch blocks enclose it (`throw;` needs one).
     catches: usize,
+    /// The `func` literals around the code being checked, innermost last:
+    /// how many scopes were open where each starts, and the outer
+    /// variables it uses (its captures). A RefCell, so reading a variable
+    /// can record a capture.
+    lambdas: RefCell<Vec<(usize, BTreeSet<String>)>>,
 }
 
 impl Checker {
@@ -246,6 +254,14 @@ impl Checker {
                     self.known_type(t, pos);
                 }
             }
+            Type::Func(params, ret) => {
+                for t in params {
+                    self.known_type(t, pos);
+                }
+                if let Some(t) = ret {
+                    self.known_type(t, pos);
+                }
+            }
             Type::Optional(inner) => {
                 if matches!(**inner, Type::Nil | Type::Optional(_)) {
                     self.err(
@@ -315,7 +331,7 @@ impl Checker {
     fn has_zero(&self, ty: &Type) -> bool {
         match ty {
             Type::Int | Type::Float | Type::Char | Type::Bool | Type::Str => true,
-            Type::Chan(_) => false,
+            Type::Chan(_) | Type::Func(..) => false,
             Type::Tuple(items) => items.iter().all(|t| self.has_zero(t)),
             Type::Optional(_) | Type::Nil => true,
             Type::List(_) | Type::Dict(..) | Type::Set(_) => true,
@@ -335,7 +351,33 @@ impl Checker {
     }
 
     fn lookup_local(&self, name: &str) -> Option<&Type> {
-        self.scopes.iter().rev().find_map(|s| s.get(name))
+        let (i, ty) = self
+            .scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, s)| s.get(name).map(|t| (i, t)))?;
+        // A variable from outside a `func` literal is copied into it.
+        for (start, captures) in self.lambdas.borrow_mut().iter_mut() {
+            if i < *start {
+                captures.insert(name.to_string());
+            }
+        }
+        Some(ty)
+    }
+
+    /// Whether `name` is a variable from outside the innermost `func`
+    /// literal, which the literal only has a copy of.
+    fn is_captured(&self, name: &str) -> bool {
+        let Some(start) = self.lambdas.borrow().last().map(|l| l.0) else {
+            return false;
+        };
+        self.scopes
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(_, s)| s.contains_key(name))
+            .is_some_and(|(i, _)| i < start)
     }
 
     fn define(&mut self, name: &str, ty: Type, pos: Pos) {
@@ -380,6 +422,15 @@ impl Checker {
     fn constant_write(&mut self, name: &str, pos: Pos) -> bool {
         if self.is_constant(name) {
             self.err(pos, format!("`{name}` is a constant: it cannot change"));
+            return true;
+        }
+        if self.is_captured(name) {
+            self.err(
+                pos,
+                format!(
+                    "`{name}` comes from outside this func literal, which has a copy it can only read; declare a variable of its own to change"
+                ),
+            );
             return true;
         }
         false
@@ -493,6 +544,9 @@ impl Checker {
                                 format!(
                                     "a {h} comes from a stdlib function, or write `{h}?` for one that may be nil"
                                 )
+                            }
+                            Type::Func(..) => {
+                                "give it a `func` literal or a function's name".to_string()
                             }
                             _ => "make channels with `chan(n)`".to_string(),
                         };
@@ -881,6 +935,21 @@ impl Checker {
 
     /// `hint` is the type the context wants; only `chan(n)` needs it.
     fn expr(&mut self, expr: &mut Expr, hint: Option<&Type>) -> Option<Ty> {
+        // `f(x)` where `f` is a variable holding a function: a call of a
+        // function value.
+        if let Expr::Call(call) = expr
+            && matches!(self.lookup_local(&call.name), Some(Type::Func(..)))
+        {
+            let callee = Expr::Var {
+                name: std::mem::take(&mut call.name),
+                pos: call.pos,
+            };
+            *expr = Expr::Apply {
+                callee: Box::new(callee),
+                args: std::mem::take(&mut call.args),
+                pos: call.pos,
+            };
+        }
         let ty = match expr {
             Expr::Int(..) => Type::Int,
             Expr::Float(..) => Type::Float,
@@ -929,6 +998,20 @@ impl Checker {
             Expr::Nil(_) => Type::Nil,
             Expr::Var { name, pos } => match self.lookup(name) {
                 Some(t) => t.clone(),
+                // A named function used as a value.
+                None if self.funcs.contains_key(name.as_str()) => {
+                    let sig = &self.funcs[name.as_str()];
+                    Type::Func(sig.params.clone(), sig.ret.clone().map(Box::new))
+                }
+                None if self.natives.contains_key(name.as_str())
+                    || BUILTINS.contains(&name.as_str()) =>
+                {
+                    let msg = format!(
+                        "the stdlib function `{name}` cannot be used as a value; wrap it in a func literal, as in `func (x float) float {{ return sqrt(x); }}`"
+                    );
+                    self.err(*pos, msg);
+                    return None;
+                }
                 None => {
                     let msg = format!("undeclared variable `{name}`");
                     self.err(*pos, msg);
@@ -936,6 +1019,19 @@ impl Checker {
                 }
             },
             Expr::Call(call) => return self.call(call, hint),
+            Expr::Lambda(l) => return self.lambda(l).map(Ty::Of),
+            Expr::Apply { callee, args, pos } => {
+                let pos = *pos;
+                let ft = self.value(callee, None)?;
+                let Type::Func(params, ret) = ft else {
+                    self.err(
+                        pos,
+                        format!("cannot call {}; only functions can be called", a(&ft)),
+                    );
+                    return None;
+                };
+                return self.apply(&params, &ret, args, pos);
+            }
             Expr::Field { expr, field, pos } => {
                 let base = self.value(expr, None)?;
                 self.field_type(&base, field, *pos)?
@@ -1114,6 +1210,10 @@ impl Checker {
                     BinaryOp::Eq | BinaryOp::Ne => {
                         let l = self.value(left, None)?;
                         let r = self.value(right, Some(&l))?;
+                        if matches!(l, Type::Func(..)) || matches!(r, Type::Func(..)) {
+                            self.err(pos, "functions cannot be compared with `==` or `!=`");
+                            return None;
+                        }
                         if l != r {
                             if is_number(&l) && is_number(&r) {
                                 self.promote(left, &l, right, &r);
@@ -1252,6 +1352,75 @@ impl Checker {
 
     /// A call to a stdlib function: match the arguments against its
     /// signature, binding type variables such as `T` from the arguments.
+    /// The arguments of a call of a function value.
+    fn apply(
+        &mut self,
+        params: &[Type],
+        ret: &Option<Box<Type>>,
+        args: &mut [Expr],
+        pos: Pos,
+    ) -> Option<Ty> {
+        if args.len() != params.len() {
+            self.err(
+                pos,
+                format!(
+                    "this function takes {} argument{}, but {} {} given",
+                    params.len(),
+                    if params.len() == 1 { "" } else { "s" },
+                    args.len(),
+                    if args.len() == 1 { "was" } else { "were" }
+                ),
+            );
+        } else {
+            for (arg, want) in args.iter_mut().zip(params) {
+                self.expect(arg, want);
+            }
+        }
+        Some(ret.as_ref().map_or(Ty::Void, |t| Ty::Of((**t).clone())))
+    }
+
+    /// A `func` literal: its body is checked like a function's, and every
+    /// variable it uses from outside becomes a capture.
+    fn lambda(&mut self, l: &mut Lambda) -> Option<Type> {
+        for p in &l.params {
+            self.known_type(&p.ty, l.pos);
+        }
+        if let Some(t) = &l.ret {
+            self.known_type(t, l.pos);
+        }
+        // `break`, `continue` and `throw;` do not reach out of the literal.
+        let (loops, catches) = (self.loops, self.catches);
+        self.loops = 0;
+        self.catches = 0;
+        let start = self.scopes.len();
+        self.lambdas.borrow_mut().push((start, BTreeSet::new()));
+        self.scopes.push(HashMap::new());
+        for p in &l.params {
+            self.define(&p.name, p.ty.clone(), l.pos);
+        }
+        let ret = l.ret.clone();
+        let body = Arc::make_mut(&mut l.body);
+        self.block(body, &ret);
+        if !terminates(body) {
+            let msg = match &ret {
+                Some(t) => format!(
+                    "a func literal must end with `return` ({}) on every path",
+                    a(t)
+                ),
+                None => "a func literal must end with `return;` on every path".to_string(),
+            };
+            self.err(l.pos, msg);
+        }
+        self.scopes.truncate(start);
+        let (_, captures) = self.lambdas.borrow_mut().pop().expect("pushed above");
+        l.captures = captures.into_iter().collect();
+        (self.loops, self.catches) = (loops, catches);
+        Some(Type::Func(
+            l.params.iter().map(|p| p.ty.clone()).collect(),
+            l.ret.clone().map(Box::new),
+        ))
+    }
+
     fn native_call(&mut self, call: &mut Call, hint: Option<&Type>) -> Option<Ty> {
         let native = self.natives[&call.name].clone();
         let sig = &native.sig;
@@ -1373,6 +1542,10 @@ impl Checker {
     }
 
     fn call(&mut self, call: &mut Call, hint: Option<&Type>) -> Option<Ty> {
+        // `spin f(x)` with `f` a variable holding a function.
+        if let Some(Type::Func(params, ret)) = self.lookup_local(&call.name).cloned() {
+            return self.apply(&params, &ret, &mut call.args, call.pos);
+        }
         match call.name.as_str() {
             "print" => {
                 for arg in &mut call.args {
@@ -1564,6 +1737,9 @@ fn has_vars(t: &Type) -> bool {
         Type::Chan(t) | Type::List(t) | Type::Set(t) | Type::Optional(t) => has_vars(t),
         Type::Dict(k, v) => has_vars(k) || has_vars(v),
         Type::Tuple(items) => items.iter().any(has_vars),
+        Type::Func(params, ret) => {
+            params.iter().any(has_vars) || ret.as_deref().is_some_and(has_vars)
+        }
         _ => false,
     }
 }
@@ -1579,6 +1755,10 @@ fn subst(t: &Type, binds: &HashMap<String, Type>) -> Type {
         Type::Optional(t) => Type::Optional(boxed(t)),
         Type::Dict(k, v) => Type::Dict(boxed(k), boxed(v)),
         Type::Tuple(items) => Type::Tuple(items.iter().map(|t| subst(t, binds)).collect()),
+        Type::Func(params, ret) => Type::Func(
+            params.iter().map(|t| subst(t, binds)).collect(),
+            ret.as_deref().map(boxed),
+        ),
         other => other.clone(),
     }
 }
@@ -1601,6 +1781,15 @@ fn unify(want: &Type, got: &Type, binds: &mut HashMap<String, Type>) -> bool {
         (Type::Dict(wk, wv), Type::Dict(gk, gv)) => unify(wk, gk, binds) && unify(wv, gv, binds),
         (Type::Tuple(w), Type::Tuple(g)) => {
             w.len() == g.len() && w.iter().zip(g).all(|(w, g)| unify(w, g, binds))
+        }
+        (Type::Func(wp, wr), Type::Func(gp, gr)) => {
+            wp.len() == gp.len()
+                && wp.iter().zip(gp).all(|(w, g)| unify(w, g, binds))
+                && match (wr, gr) {
+                    (None, None) => true,
+                    (Some(w), Some(g)) => unify(w, g, binds),
+                    _ => false,
+                }
         }
         _ => want == got,
     }
@@ -1727,6 +1916,57 @@ mod tests {
             .into_iter()
             .map(|e| e.msg)
             .collect()
+    }
+
+    #[test]
+    fn function_values_and_closures() {
+        let ok = r#"
+func square(x int) int { return x * x; }
+func twice(f func(int) int, x int) int { return f(f(x)); }
+func main() {
+    int k = 3;
+    func(int) int times = func (x int) int { return x * k; };
+    print(twice(times, 2), twice(square, 3));
+    list func(int) int fs = [square, times];
+    print(fs[0](4));
+    func() hello = func () { int local = k; local = local + 1; print(local); return; };
+    hello();
+    spin hello();
+    return;
+}
+"#;
+        assert_eq!(errors(ok), Vec::<String>::new());
+        let cases = [
+            (
+                "int k = 1; func() f = func () { k = 2; return; };",
+                "`k` comes from outside this func literal, which has a copy it can only read; declare a variable of its own to change",
+            ),
+            (
+                "func(int) int f = func (x int) int { return x; }; print(f == f);",
+                "functions cannot be compared with `==` or `!=`",
+            ),
+            (
+                "func(int) int f = func (x int) int { return x; }; f(1, 2);",
+                "this function takes 1 argument, but 2 were given",
+            ),
+            (
+                "func(int) int f;",
+                "`f` needs a value: a func(int) int has no zero value (give it a `func` literal or a function's name)",
+            ),
+            (
+                "func(int) int f = func (x int) int { print(x); };",
+                "a func literal must end with `return` (an int) on every path",
+            ),
+            (
+                "func(int) int f = func (x string) int { return 1; };",
+                "expected a func(int) int, found a func(string) int",
+            ),
+            ("int n = 1; n(2);", "unknown function `n`"),
+        ];
+        for (body, want) in cases {
+            let src = format!("func main() {{\n{body}\nreturn;\n}}\n");
+            assert_eq!(errors(&src), vec![want.to_string()], "{body}");
+        }
     }
 
     #[test]

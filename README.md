@@ -115,12 +115,17 @@ The rules in short:
   `d[k]`, and `for (int x in xs)` loops, which also read a channel until it
   is closed. Dict keys and set elements come
   out in sorted order.
+- **Closures:** `func (x int) int { return x * k; }` makes a function
+  value of type `func(int) int`. It copies the outer variables it uses
+  when it is made and can only read them, so closures share nothing and
+  can go to spins and through channels. `map`, `filter`, `reduce` and
+  `sort_by` take them.
 - **nil and exceptions:** only an optional type such as `int?` or `Node?`
   can hold `nil`. `throw` takes any value and `catch` picks it by its
   type, in the style of early C++. Runtime errors arrive as the built-in
   `struct Error { string area; string msg; }`.
-- **Values everywhere:** assigning, passing, `spin` arguments and channel
-  sends all make copies. Only channels are shared. So spins on different
+- **Values everywhere:** assigning, passing, `spin` arguments, channel
+  sends and closures all make copies. Only channels are shared. So spins on different
   threads never share data they could both change.
 - **Names:** keywords are lowercase. Only struct names start with a
   capital letter.

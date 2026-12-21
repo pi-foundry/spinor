@@ -62,6 +62,9 @@ pub enum Type {
     /// Any value: only in a stdlib signature, as in `printf(f string,
     /// args ...any)`.
     Any,
+    /// `func(int, string) bool`: a function value, made by a `func`
+    /// literal or by naming a function. `None` returns nothing.
+    Func(Vec<Type>, Option<Box<Type>>),
 }
 
 impl fmt::Display for Type {
@@ -81,6 +84,20 @@ impl fmt::Display for Type {
             Type::Set(elem) => write!(f, "set {elem}"),
             Type::Var(name) => f.write_str(name),
             Type::Any => f.write_str("any"),
+            Type::Func(params, ret) => {
+                f.write_str("func(")?;
+                for (i, t) in params.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{t}")?;
+                }
+                f.write_str(")")?;
+                match ret {
+                    Some(t) => write!(f, " {t}"),
+                    None => Ok(()),
+                }
+            }
             Type::Tuple(items) => {
                 f.write_str("(")?;
                 for (i, t) in items.iter().enumerate() {
@@ -312,6 +329,19 @@ pub enum InterpExpr {
     },
 }
 
+/// `func (x int) int { return x * k; }`: a function literal. It copies
+/// the variables it uses from the code around it when it is made
+/// (`captures`, filled in by the checker) and can only read them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Lambda {
+    pub params: Vec<Param>,
+    pub ret: Option<Type>,
+    /// Shared with every function value made from this literal.
+    pub body: Arc<Vec<Stmt>>,
+    pub captures: Vec<String>,
+    pub pos: Pos,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Int(i64, Pos),
@@ -399,6 +429,15 @@ pub enum Expr {
         expr: Box<Expr>,
         pos: Pos,
     },
+    /// A function literal.
+    Lambda(Box<Lambda>),
+    /// A call of a function value: `f(x)` where `f` is a variable,
+    /// `handlers[i](x)`, `make_adder(2)(3)`.
+    Apply {
+        callee: Box<Expr>,
+        args: Vec<Expr>,
+        pos: Pos,
+    },
 }
 
 impl Expr {
@@ -416,7 +455,9 @@ impl Expr {
             | Expr::Set { pos, .. }
             | Expr::Dict { pos, .. }
             | Expr::Index { pos, .. }
-            | Expr::AddrOf { pos, .. } => *pos,
+            | Expr::AddrOf { pos, .. }
+            | Expr::Apply { pos, .. } => *pos,
+            Expr::Lambda(l) => l.pos,
             Expr::Call(call) => call.pos,
             Expr::Int(_, pos)
             | Expr::Float(_, pos)

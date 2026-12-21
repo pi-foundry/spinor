@@ -196,10 +196,34 @@ fn param_names(sig: &str) -> Vec<String> {
     if inner.trim().is_empty() {
         return Vec::new();
     }
-    inner
-        .split(", ")
-        .map(|p| p.split_whitespace().next().unwrap().to_string())
-        .collect()
+    // Split at the commas outside parentheses: `f func(U, T) U` is one.
+    let mut names = Vec::new();
+    let (mut depth, mut start) = (0, 0);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                names.push(
+                    inner[start..i]
+                        .split_whitespace()
+                        .next()
+                        .unwrap()
+                        .to_string(),
+                );
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    names.push(
+        inner[start..]
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .to_string(),
+    );
+    names
 }
 
 /// A program for an example: its code, inside `main` unless it has one.

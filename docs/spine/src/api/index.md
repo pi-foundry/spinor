@@ -14,7 +14,7 @@ A failing function throws the built-in `Error` struct (see [Built-ins](builtins.
 | [Input and output](stdio.md) | 7 |
 | [Strings and characters](strings.md) | 22 |
 | [System and time](system.md) | 18 |
-| [Collections](collections.md) | 18 |
+| [Collections](collections.md) | 24 |
 | [Sync](sync.md) | 7 |
 | [Files and folders](files.md) | 26 |
 | [Math](math.md) | 18 |
@@ -37,6 +37,8 @@ A failing function throws the built-in `Error` struct (see [Built-ins](builtins.
 - [abort](system/abort.md) — End the program at once
 - [abs](system/abs.md) — Absolute value of an int
 - [acos](math/acos.md) — Arccosine
+- [all](collections/all.md) — Whether a test holds for every element
+- [any](collections/any.md) — Whether a test holds for some element
 - [append](builtins/append.md) — A list or set with one more element
 - [argc](system/argc.md) — How many command-line arguments there are
 - [argv](system/argv.md) — The command-line arguments
@@ -91,6 +93,7 @@ A failing function throws the built-in `Error` struct (see [Built-ins](builtins.
 - [file_get_contents](files/file_get_contents.md) — Read a whole file
 - [file_put_contents](files/file_put_contents.md) — Write a whole file
 - [filesize](files/filesize.md) — A file's size in bytes
+- [filter](collections/filter.md) — The elements a test keeps
 - [floor](math/floor.md) — Round down
 - [fmod](math/fmod.md) — Remainder of a division of floats
 - [fopen](files/fopen.md) — Open a file
@@ -168,6 +171,7 @@ A failing function throws the built-in `Error` struct (see [Built-ins](builtins.
 
 ### M
 
+- [map](collections/map.md) — Apply a function to each element
 - [max](collections/max.md) — The largest element
 - [md5](encoding/md5.md) — The MD5 hash of a string
 - [mean](stats/mean.md) — The average of a list of numbers
@@ -192,6 +196,7 @@ A failing function throws the built-in `Error` struct (see [Built-ins](builtins.
 - [rand](system/rand.md) — A pseudo-random number
 - [range](collections/range.md) — A list of consecutive ints
 - [recv](builtins/recv.md) — Receive, and tell whether the channel is still open
+- [reduce](collections/reduce.md) — Fold a list into one value
 - [remove](files/remove.md) — Delete a file or an empty folder
 - [rename](files/rename.md) — Rename or move a file or folder
 - [render](templates/render.md) — Render a template file
@@ -227,6 +232,7 @@ A failing function throws the built-in `Error` struct (see [Built-ins](builtins.
 - [sock_timeout](tcp/sock_timeout.md) — Set a deadline for reads and writes
 - [sock_write](tcp/sock_write.md) — Send text
 - [sort](collections/sort.md) — Sort a list in place
+- [sort_by](collections/sort_by.md) — Sort a list in place with a comparison function
 - [sprintf](stdio/sprintf.md) — Format text into a string
 - [sqrt](math/sqrt.md) — Square root
 - [srand](system/srand.md) — Seed the random numbers
