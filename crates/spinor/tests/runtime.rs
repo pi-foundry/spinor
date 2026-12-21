@@ -133,6 +133,28 @@ fn deep_recursion_fits_in_the_default_stack() {
 }
 
 #[test]
+fn timers_due_together_run_in_deadline_order() {
+    // The only worker is held up (as on a busy machine) until all three
+    // timers are due; they must still run in deadline order.
+    let out = log();
+    let o = out.clone();
+    spinor::run_with(Config::default().workers(1), move || {
+        for ms in [3u64, 1, 2] {
+            let o = o.clone();
+            spinor::spin(move || {
+                spinor::sleep(Duration::from_millis(ms));
+                push(&o, ms.to_string());
+            });
+        }
+        // Let the three spins start and go to sleep, then block the thread.
+        spinor::yield_now();
+        std::thread::sleep(Duration::from_millis(20));
+    })
+    .unwrap();
+    assert_eq!(*out.lock().unwrap(), ["1", "2", "3"]);
+}
+
+#[test]
 fn sleeping_spins_wake_in_deadline_order() {
     let out = log();
     let o = out.clone();
@@ -452,17 +474,26 @@ fn buffered_fan_in_from_many_spins() {
 fn sleeps_and_deadlock_with_four_workers() {
     let out = log();
     let o = out.clone();
+    let started = Instant::now();
     spinor::run_with(four(), move || {
         for ms in [40u64, 10, 25] {
             let o = o.clone();
             spinor::spin(move || {
                 spinor::sleep(Duration::from_millis(ms));
-                push(&o, ms.to_string());
+                // When the machine is busy, the three can fall due together
+                // and run on different workers at once, so record how long
+                // each slept rather than the order they print in.
+                push(
+                    &o,
+                    format!("{ms} {}", started.elapsed().as_millis() >= ms as u128),
+                );
             });
         }
     })
     .unwrap();
-    assert_eq!(*out.lock().unwrap(), ["10", "25", "40"]);
+    let mut got = out.lock().unwrap().clone();
+    got.sort_by_key(|s| s.split(' ').next().unwrap().parse::<u64>().unwrap());
+    assert_eq!(got, ["10 true", "25 true", "40 true"]);
 
     let result = spinor::run_with(four(), || {
         let ch: Chan<i32> = Chan::new(0);

@@ -543,8 +543,11 @@ fn fire_timers(shared: &Shared) {
         Ok(mut timers) => timers.pop_due(Instant::now()),
         Err(_) => return, // another worker is firing them
     };
+    // To the back of the queue, in deadline order. With `runnext`, each
+    // wake would push the one before it back, so timers that fall due
+    // together (a late wake-up on a busy machine) would run newest first.
     for spin in due {
-        wake(spin);
+        wake_to(spin, Place::Back);
     }
 }
 
@@ -670,6 +673,11 @@ unsafe fn run_spin(w: *mut Worker, spin: SpinRef) {
 /// Make a parked spin runnable; it runs next on the waking worker (Go's
 /// `goready`). Safe to call from any thread.
 pub(crate) fn wake(spin: SpinRef) {
+    wake_to(spin, Place::Next);
+}
+
+/// Make a parked spin runnable at `place` in the waking worker's queue.
+fn wake_to(spin: SpinRef, place: Place) {
     let state = &spin.spin().state;
     loop {
         match state.load(Ordering::Acquire) {
@@ -682,7 +690,7 @@ pub(crate) fn wake(spin: SpinRef) {
                     let local = current_worker()
                         .filter(|w| Arc::ptr_eq(&w.shared, &shared))
                         .map(|w| w.id);
-                    shared.push(spin, Place::Next, local);
+                    shared.push(spin, place, local);
                     return;
                 }
             }
