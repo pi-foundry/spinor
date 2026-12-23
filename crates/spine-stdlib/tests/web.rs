@@ -229,27 +229,61 @@ fn graceful_stop_finishes_requests_in_progress() {
 
 #[test]
 fn many_requests_at_once() {
+    // Every handler waits at a gate until all 64 requests have arrived. If the
+    // server handled requests one after another, the first handler would wait
+    // for ever and no answer would come. So 64 correct answers prove that all
+    // 64 requests were in progress at once. (A time limit on the whole run
+    // failed on slow CI machines.)
     let port = free_port();
-    let server = serve(
-        port,
-        r#"http_route(s, "GET", "/n/{n}");"#,
-        r#"sleep(20); respond(r, resp_text(200, r.params["n"]));"#,
+    let src = format!(
+        r#"
+func handle(r HttpRequest, arrived chan int, release chan int) {{
+    arrived <- 1;
+    <-release;
+    respond(r, resp_text(200, r.params["n"]));
+    return;
+}}
+
+func gate(arrived chan int, release chan int, n int) {{
+    for (int i = 0; i < n; i = i + 1) {{
+        <-arrived;
+    }}
+    for (int j = 0; j < n; j = j + 1) {{
+        release <- 1;
+    }}
+    return;
+}}
+
+func main() {{
+    HttpServer s = http_server("127.0.0.1:{port}");
+    http_route(s, "GET", "/stop");
+    http_route(s, "GET", "/n/{{n}}");
+    chan int arrived = chan(0);
+    chan int release = chan(0);
+    spin gate(arrived, release, 64);
+    chan HttpRequest reqs = http_start(s);
+    for (HttpRequest r in reqs) {{
+        if (r.path == "/stop") {{
+            respond(r, resp_text(200, "bye"));
+            http_stop(s, 2000);
+        }} else {{
+            spin handle(r, arrived, release);
+        }}
+    }}
+    print("stopped");
+    return;
+}}
+"#
     );
-    let started = Instant::now();
+    let server = thread::spawn(move || output(&src));
     let clients: Vec<_> = (0..64)
         .map(|n| thread::spawn(move || body(&get(port, &format!("/n/{n}"))).to_string()))
         .collect();
     for (n, c) in clients.into_iter().enumerate() {
         assert_eq!(c.join().unwrap(), n.to_string());
     }
-    // 64 requests that each wait 20 ms ran side by side, not one by one.
-    assert!(
-        started.elapsed() < Duration::from_millis(1000),
-        "{:?}",
-        started.elapsed()
-    );
-    get(port, "/stop");
-    server.join().unwrap();
+    assert_eq!(body(&get(port, "/stop")), "bye");
+    assert_eq!(server.join().unwrap(), "stopped\n");
 }
 
 #[test]
