@@ -317,3 +317,43 @@ fn dropped_channels_leave_the_list() {
     })
     .unwrap();
 }
+
+#[test]
+fn view_shows_values_caught_between_spins() {
+    spinor::run_with(one(), || {
+        // A receiver waits; then we send straight to it. Until it runs, the
+        // value is neither buffered nor with the receiver.
+        let ch: Chan<u32> = Chan::new(0);
+        let rx = ch.clone();
+        let receiver = spinor::spin(move || {
+            rx.recv();
+        });
+        spinor::yield_now(); // receiver parks
+        ch.send(5).unwrap(); // handed over, receiver woken but not run
+        let p = spinor::pause_all().unwrap();
+        let v = ch.view();
+        assert!(v.buffer.is_empty() && v.receivers.is_empty());
+        assert_eq!(v.delivered, vec![(receiver, Some(5))]);
+        let states: HashMap<_, _> = p.spins().into_iter().map(|s| (s.id, s.state)).collect();
+        assert_eq!(states[&receiver], SpinState::Runnable);
+        drop(p);
+
+        // A full buffer and a waiting sender, then a receive: the sender's
+        // value moves into the buffer and the sender is woken but not run.
+        let b = Chan::from_parts(1, [1u32]);
+        let tx = b.clone();
+        let sender = spinor::spin(move || tx.send(2).unwrap());
+        spinor::yield_now(); // sender parks with 2
+        let p = spinor::pause_all().unwrap();
+        assert_eq!(b.view().senders, vec![(sender, 2)]);
+        drop(p);
+        assert_eq!(b.recv(), Some(1));
+        let p = spinor::pause_all().unwrap();
+        let v = b.view();
+        assert_eq!(v.buffer, vec![2]);
+        assert_eq!(v.accepted, vec![(sender, Ok(()))]);
+        drop(p);
+        assert_eq!(b.recv(), Some(2));
+    })
+    .unwrap();
+}

@@ -42,7 +42,18 @@ spinor::run(|| {
 | `Paused::run_queue()` | Per worker, the spins it will take next (a spin it was about to start, its `runnext` slot, its queue), plus the global queue. |
 | `Paused::holder()` | The spin that holds the pause. |
 | `Chan::id() -> ChanId` | The id that `channels()` uses for this channel. |
+| `Chan::view() -> ChanView<T>` (for `T: Clone`) | Everything the channel holds, values included: the buffer, waiting senders with their values, waiting receivers, and results already handed to woken spins that have not run yet. |
 | `Chan::from_parts(cap, values)` | A channel that already holds values. For rebuilding a group of spins that a host saved. |
+
+### Values caught between spins
+
+A channel can hold a value that is in neither the buffer nor a spin. When a
+sender finds a receiver waiting, it hands the value over and wakes the
+receiver. Until the receiver runs, the value sits in the channel as a result
+for it (`delivered` in `ChanView`). The same happens the other way: a
+receiver that takes a waiting sender's value wakes the sender with `Ok`
+(`accepted`). A host that saves a group must give these results to the
+rebuilt spins. Otherwise the message is lost, or sent twice.
 
 ## What it does not do
 
@@ -54,8 +65,8 @@ compiler that keeps frames as data) can add its frames to these lists and
 save the whole group. It can rebuild the group later with `spin` and
 `Chan::from_parts`.
 
-The values in a channel are not listed, because they have the channel's own
-type. Keep a `Chan` handle to read them.
+`channels()` does not list the values, because they have each channel's
+own type. Use `Chan::view()` on a handle you keep to read them.
 
 ## Rules while you hold a pause
 

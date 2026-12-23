@@ -46,7 +46,7 @@ mod timers;
 pub use chan::{Chan, CloseError, SendError};
 #[cfg(feature = "pause")]
 pub use sched::pause::{
-    ChanId, ChanInfo, PauseError, Paused, RunQueueInfo, SpinInfo, SpinState, pause_all,
+    ChanId, ChanInfo, ChanView, PauseError, Paused, RunQueueInfo, SpinInfo, SpinState, pause_all,
 };
 pub use sched::{
     Config, OutsideWork, RunError, SpinId, current, live_spins, maybe_yield, outside_work, run,

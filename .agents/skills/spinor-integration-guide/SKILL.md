@@ -57,8 +57,8 @@ spin sends one value on, received N times).
 
 With the optional Cargo feature `pause` (since 0.2.0), `pause_all()` holds
 every other spin still and returns a `Paused` guard with `spins()`,
-`channels()` and `run_queue()`; `Chan::from_parts(cap, values)` and
-`Chan::id()` come with it. See "The pause hook" in the guide.
+`channels()` and `run_queue()`; `Chan::view()`, `Chan::from_parts(cap,
+values)` and `Chan::id()` come with it. See "The pause hook" in the guide.
 
 <!-- ANCHOR_END: api -->
 

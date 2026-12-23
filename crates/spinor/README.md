@@ -61,7 +61,9 @@ spinor::run(|| {
 With `features = ["pause"]` (since 0.2.0), `pause_all()` holds every other
 spin still and returns a guard that lists the spins (`spins()`), the
 channels (`channels()`) and the run queues (`run_queue()`).
-`Chan::from_parts(cap, values)` builds a channel that already holds values.
+`Chan::view()` reads a channel's values, including ones caught between
+spins, and `Chan::from_parts(cap, values)` builds a channel that already
+holds values.
 The hook does not save a spin: a native stack cannot become data. It gives
 a host that keeps its own spin state as data the rest of the picture. Off by
 default, and without it nothing changes.

@@ -112,6 +112,37 @@ pub struct ChanInfo {
     pub receivers: Vec<SpinId>,
 }
 
+/// One channel's full contents, read with [`Chan::view`](crate::Chan::view).
+///
+/// Besides the buffer, a channel can hold values *between* spins: a sender
+/// handed a value straight to a waiting receiver, which was woken but has
+/// not run yet; or a receiver took a waiting sender's value, and the sender
+/// has not run yet to see that its send went through. A host that saves a
+/// group of spins must count these, or a message is lost or sent twice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChanView<T> {
+    pub id: ChanId,
+    pub cap: usize,
+    pub closed: bool,
+    /// Buffered values, oldest first.
+    pub buffer: Vec<T>,
+    /// Spins waiting to send, oldest first, with the value each will send.
+    pub senders: Vec<(SpinId, T)>,
+    /// Spins waiting to receive, oldest first.
+    pub receivers: Vec<SpinId>,
+    /// Receivers already woken with their result: `Some(value)`, or `None`
+    /// when the channel was closed. Their `recv` returns this when they run.
+    pub delivered: Vec<(SpinId, Option<T>)>,
+    /// Senders already woken with their result: `Ok(())` when the value was
+    /// taken, or the value back when the channel was closed.
+    pub accepted: Vec<(SpinId, Result<(), T>)>,
+}
+
+/// The id of a spin known to be alive.
+pub(crate) fn spin_id(spin: SpinRef) -> SpinId {
+    spin.spin().id
+}
+
 /// The run queues at the pause, in the order each worker would take spins.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunQueueInfo {

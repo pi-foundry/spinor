@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use crate::sched::{self, SpinRef};
 
 #[cfg(feature = "pause")]
-use crate::sched::pause::{self, ChanEntry, ChanId, ChanSnapshot};
+use crate::sched::pause::{self, ChanEntry, ChanId, ChanSnapshot, ChanView};
 #[cfg(feature = "pause")]
 use std::sync::Weak;
 #[cfg(feature = "pause")]
@@ -392,6 +392,40 @@ impl<T> Chan<T> {
     /// Whether both handles refer to the same channel (Go's `==` on channels).
     pub fn same_channel(&self, other: &Chan<T>) -> bool {
         Arc::ptr_eq(&self.core, &other.core)
+    }
+}
+
+#[cfg(feature = "pause")]
+impl<T: Clone> Chan<T> {
+    /// Everything this channel holds, values included: the buffer, waiting
+    /// spins, and results already handed to woken spins that have not run
+    /// yet (see [`ChanView`](crate::ChanView)). Read it while you hold a
+    /// pause ([`pause_all`](crate::pause_all)); at other times it can be
+    /// stale as soon as it is returned.
+    pub fn view(&self) -> ChanView<T> {
+        let core = self.lock();
+        ChanView {
+            id: core.id,
+            cap: core.cap,
+            closed: core.closed,
+            buffer: core.buf.iter().cloned().collect(),
+            senders: core
+                .sendq
+                .iter()
+                .map(|(w, v)| (pause::spin_id(*w), v.clone()))
+                .collect(),
+            receivers: core.recvq.iter().map(|w| pause::spin_id(*w)).collect(),
+            delivered: core
+                .recv_ready
+                .iter()
+                .map(|(w, v)| (pause::spin_id(*w), v.clone()))
+                .collect(),
+            accepted: core
+                .send_ready
+                .iter()
+                .map(|(w, r)| (pause::spin_id(*w), r.clone()))
+                .collect(),
+        }
     }
 }
 
