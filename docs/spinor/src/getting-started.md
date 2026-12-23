@@ -7,7 +7,7 @@ only dependency is `libc`.
 
 ```toml
 [dependencies]
-spinor = "0.1"
+spinor = "0.2"
 ```
 
 Until the first release reaches crates.io, use the Git repository:

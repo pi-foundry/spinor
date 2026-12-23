@@ -38,6 +38,12 @@ impl<T> RunQueue<T> {
         self.queue.len() + usize::from(self.next.is_some())
     }
 
+    /// The items in the order `pop` would return them.
+    #[cfg(feature = "pause")]
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
+        self.next.iter().chain(self.queue.iter())
+    }
+
     /// Add items to the back, in order.
     pub(crate) fn extend(&mut self, items: impl IntoIterator<Item = T>) {
         self.queue.extend(items);

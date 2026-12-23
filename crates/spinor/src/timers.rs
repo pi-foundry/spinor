@@ -38,6 +38,17 @@ impl<T: Ord> Timers<T> {
         due
     }
 
+    /// Every timer as (deadline, item), earliest first.
+    #[cfg(feature = "pause")]
+    pub(crate) fn entries(&self) -> Vec<(Instant, T)>
+    where
+        T: Copy,
+    {
+        let mut all: Vec<(Instant, u64, T)> = self.heap.iter().map(|r| r.0).collect();
+        all.sort_by_key(|(d, seq, _)| (*d, *seq));
+        all.into_iter().map(|(d, _, t)| (d, t)).collect()
+    }
+
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn is_empty(&self) -> bool {
         self.heap.is_empty()

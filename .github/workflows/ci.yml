@@ -32,5 +32,9 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Lint (spinor with the pause hook)
+        run: cargo clippy -p spinor --all-targets --features pause -- -D warnings
       - name: Test
         run: cargo test --workspace --no-fail-fast
+      - name: Test (spinor with the pause hook)
+        run: cargo test -p spinor --features pause --no-fail-fast

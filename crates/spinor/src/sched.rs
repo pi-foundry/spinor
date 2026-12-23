@@ -44,6 +44,10 @@ use crate::runq::RunQueue;
 use crate::stack::{Stack, StackPool};
 use crate::timers::Timers;
 
+#[cfg(feature = "pause")]
+#[path = "pause.rs"]
+pub(crate) mod pause;
+
 /// Runtime settings.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -231,6 +235,8 @@ pub(crate) struct Shared {
     wakeup: Condvar,
     shutdown: AtomicBool,
     outcome: Mutex<Option<Outcome>>,
+    #[cfg(feature = "pause")]
+    pause: pause::PauseCtl,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -257,6 +263,8 @@ impl Shared {
             wakeup: Condvar::new(),
             shutdown: AtomicBool::new(false),
             outcome: Mutex::new(None),
+            #[cfg(feature = "pause")]
+            pause: pause::PauseCtl::new(),
         }
     }
 
@@ -377,6 +385,9 @@ fn new_spin(
     // nobody else can see the spin yet.
     unsafe { (*ptr.as_ptr()).sp = arch::init_stack(top, spin_entry, ptr.as_ptr() as usize) };
     shared.live.fetch_add(1, Ordering::SeqCst);
+    #[cfg(feature = "pause")]
+    // SAFETY: the spin was just made and is alive.
+    pause::spin_started(shared, unsafe { (*ptr.as_ptr()).id }, SpinRef(ptr));
     Ok(SpinRef(ptr))
 }
 
@@ -437,10 +448,23 @@ fn worker_main(shared: Arc<Shared>, id: usize) {
         if shared.shutdown.load(Ordering::SeqCst) {
             break;
         }
+        // During a pause a worker looks for no work, starts no spin and
+        // fires no timer.
+        #[cfg(feature = "pause")]
+        if !pause::begin_work(&shared) {
+            continue;
+        }
         let found = find_work(unsafe { &mut *w }).or_else(|| search(unsafe { &mut *w }, &shared));
         match found {
-            Some(spin) => unsafe { run_spin(w, spin) },
+            Some(spin) => {
+                unsafe { run_spin(w, spin) };
+                // The spin is settled now (queued, parked or gone).
+                #[cfg(feature = "pause")]
+                pause::end_work(&shared);
+            }
             None => {
+                #[cfg(feature = "pause")]
+                pause::end_work(&shared);
                 if !idle(&shared) {
                     break;
                 }
@@ -616,6 +640,16 @@ fn idle(shared: &Shared) -> bool {
 ///
 /// `w` is this thread's worker and we are on its scheduler stack.
 unsafe fn run_spin(w: *mut Worker, spin: SpinRef) {
+    #[cfg(feature = "pause")]
+    {
+        // SAFETY: as below, only this thread uses the worker.
+        let w = unsafe { &mut *w };
+        if !pause::enter_run(&w.shared, w.id, spin) {
+            // Shut down during a pause: queue it so `run` frees it.
+            lock(&w.shared.global).push_back(spin);
+            return;
+        }
+    }
     let (save, load) = {
         let w = unsafe { &mut *w };
         w.current = Some(spin);
@@ -654,6 +688,8 @@ unsafe fn run_spin(w: *mut Worker, spin: SpinRef) {
         }
         Stop::Exit => {
             // Go's `goexit0`: free the stack from outside it.
+            #[cfg(feature = "pause")]
+            pause::spin_exited(&shared, spin.spin().id);
             // SAFETY: the spin has exited and is referenced nowhere else.
             let mut dead = unsafe { Box::from_raw(spin.0.as_ptr()) };
             if let Some(stack) = dead.stack.take()
@@ -717,6 +753,8 @@ pub(crate) fn current_spin() -> Option<SpinRef> {
 /// release the lock, then call [`park`].
 pub(crate) fn prepare_park() {
     let spin = current_spin().expect("spinor: park outside a spin");
+    #[cfg(feature = "pause")]
+    pause::check_may_switch(spin);
     spin.spin().state.store(PARKING, Ordering::Release);
 }
 
@@ -807,7 +845,9 @@ pub fn spin<F: FnOnce() + Send + 'static>(f: F) -> SpinId {
 /// Give other spins a turn (Go's `runtime.Gosched`). Outside a spin it does
 /// nothing.
 pub fn yield_now() {
-    if current_spin().is_some() {
+    if let Some(_spin) = current_spin() {
+        #[cfg(feature = "pause")]
+        pause::check_may_switch(_spin);
         unsafe { switch_to_scheduler(Stop::Yield) };
     }
 }

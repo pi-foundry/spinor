@@ -23,7 +23,7 @@ path = "src/lib.rs"
 
 [dependencies]
 spine-lang = { path = "../spine", version = "0.1.0" }
-spinor = { path = "../spinor", version = "0.1.0" }
+spinor = { path = "../spinor", version = "0.2.0" }
 # Network I/O runs on a small tokio runtime; spins wait on it through a
 # bridge (src/bridge.rs). Protocols come from these crates, not our code.
 tokio = { version = "1.48", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "fs", "process"] }

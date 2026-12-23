@@ -4,6 +4,7 @@
 
 - [Getting started](getting-started.md)
 - [The API](api.md)
+  - [The pause hook (optional)](pause.md)
 - [Hosting a language](embedding.md)
   - [A minimal host, complete](references/minimal-host.md)
   - [How Spine hosts spinor](references/spine-walkthrough.md)

@@ -210,6 +210,16 @@ in, in late December 2026, when spinor was written:
 It is a shared virtual machine, so timings vary from run to run; read the
 numbers as a rough guide, not a precise benchmark.
 
+## Optional pause hook (spinor 0.2.0)
+
+spinor's Cargo feature `pause` (off by default) adds `pause_all()`. It holds
+every other spin still and lists the spins, the channels and the run queues
+as plain data, so a host can see a whole group of spins at one moment.
+`Chan::from_parts` rebuilds a channel that already holds values. It does
+not save a spin by itself, because a native stack cannot become data; it
+is the part a host needs around its own saved spin state. Without the
+feature nothing changes. See [the pause hook](docs/spinor/src/pause.md).
+
 ## Limits
 
 - **x86-64 and ARM64, on Unix** (Linux and macOS). See

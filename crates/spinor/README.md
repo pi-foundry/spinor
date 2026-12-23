@@ -24,7 +24,7 @@ channels, so any interpreter or compiler can host spins. The
 
 ```toml
 [dependencies]
-spinor = "0.1"
+spinor = "0.2"
 ```
 
 ```rust
@@ -55,6 +55,16 @@ spinor::run(|| {
 | `outside_work()` | A guard that tells the deadlock check outside work will wake a spin. |
 | `stack_remaining()`, `current()`, `live_spins()`, `workers()` | Facts a host language may need. |
 | `Config` | `workers(n)` (like Go's `GOMAXPROCS`), `stack_size`, `time_slice`, `max_free_stacks`. |
+
+### Optional: the pause hook
+
+With `features = ["pause"]` (since 0.2.0), `pause_all()` holds every other
+spin still and returns a guard that lists the spins (`spins()`), the
+channels (`channels()`) and the run queues (`run_queue()`).
+`Chan::from_parts(cap, values)` builds a channel that already holds values.
+The hook does not save a spin: a native stack cannot become data. It gives
+a host that keeps its own spin state as data the rest of the picture. Off by
+default, and without it nothing changes.
 
 ## Limits
 

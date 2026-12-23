@@ -31,6 +31,10 @@
 //! Blocking work (sockets, pipes) goes to [`run_outside`], which runs it on
 //! its own thread while the spin waits. [`outside_work`] tells the deadlock
 //! check that such work is pending.
+//!
+//! With the optional Cargo feature `pause`, `pause_all` holds every other
+//! spin still and lists the spins, channels and run queues as data (see the
+//! `pause_all` docs). It is off by default; without it, nothing is compiled.
 
 mod arch;
 mod chan;
@@ -40,6 +44,10 @@ mod stack;
 mod timers;
 
 pub use chan::{Chan, CloseError, SendError};
+#[cfg(feature = "pause")]
+pub use sched::pause::{
+    ChanId, ChanInfo, PauseError, Paused, RunQueueInfo, SpinInfo, SpinState, pause_all,
+};
 pub use sched::{
     Config, OutsideWork, RunError, SpinId, current, live_spins, maybe_yield, outside_work, run,
     run_outside, run_with, sleep, spin, stack_remaining, workers, yield_now,
